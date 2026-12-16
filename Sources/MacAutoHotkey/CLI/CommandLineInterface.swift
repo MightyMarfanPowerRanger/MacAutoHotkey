@@ -66,6 +66,17 @@ final class CommandLineInterface {
             hotstringManager: HotstringManager()
         )
 
+        // Persistent runs get a menu-bar presence (Stop Script / Quit) and a
+        // built-in Ctrl+Q quit, so the process never needs Activity Monitor.
+        if runtime.isPersistent {
+            let statusItem = CLIStatusItem(title: scriptPath) { [weak runtime] in
+                runtime?.stop()
+                exit(0)
+            }
+            statusItem.install()
+            runtime.onQuitRequested = { exit(0) }
+        }
+
         try runtime.start()
     }
 

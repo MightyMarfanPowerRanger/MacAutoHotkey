@@ -78,6 +78,19 @@ no hang.
 - While the corpus script runs, hammer the CPU (e.g. `yes > /dev/null &` in a few terminals) and lock/unlock the screen. Hotkeys should keep working after the load passes; if they die, wait ≤20 s — the watchdog rebuild should bring them back without a restart.
 - Revoke/regrant Accessibility while running is NOT covered by the rebuild retry in the same run — expect to restart the process after a permission change.
 
+## Stopping scripts
+
+Three ways, in order of preference — Activity Monitor should never be needed:
+
+1. **Ctrl+Q** (built-in, registered automatically unless your script defines its
+   own `^q::`). It's passthrough, so the Q also reaches the focused app.
+2. **Menu-bar item** — every persistent CLI run shows an "AHK" item with
+   *Stop Script (Ctrl+Q)* and *Quit macahk*. Right-click it → Quit.
+3. **Ctrl+C** — in the terminal that launched it.
+
+The menu-bar app (`MacAutoHotkey.app`) has the same controls under its own
+AHK menu item.
+
 ## Known deviations from AHK (documented, not bugs)
 
 - A single-key hotkey on a custom-combo prefix key never fires while the combo is registered (AHK v1 fires it on prefix release). The prefix key loses its native function; use `~` on the prefix (`~a & b::`) to keep typing it. See HotkeyDispatchTests.

@@ -11,6 +11,21 @@ final class AHKScriptingRuntime {
         !script.hotkeys.isEmpty || !script.hotstrings.isEmpty
     }
 
+    /// Built-in panic quit: Ctrl+Q with passthrough, so the Q also reaches
+    /// the app (macOS muscle memory). Skipped when the script registers its
+    /// own Ctrl+Q.
+    static let builtInQuitCombo = HotkeyCombo(modifiers: .control, key: "q")
+
+    /// Invoked after the built-in quit hotkey stops the runtime. The CLI
+    /// terminates the process here; the menu-bar app leaves it nil.
+    var onQuitRequested: (() -> Void)?
+
+    /// Pure decision: does the script claim Ctrl+Q for itself? (Options don't
+    /// disambiguate; only the key-up variant coexists.)
+    static func scriptClaimsQuitCombo(_ hotkeys: [HotkeyDeclaration]) -> Bool {
+        hotkeys.contains { $0.combo == builtInQuitCombo }
+    }
+
     init(
         script: AHKScript,
         automation: MacAutomation,
@@ -53,12 +68,22 @@ final class AHKScriptingRuntime {
             return
         }
 
+        if !Self.scriptClaimsQuitCombo(script.hotkeys) {
+            try hotkeyManager.register(combo: Self.builtInQuitCombo, options: .passthrough) { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.stop()
+                self.onQuitRequested?()
+            }
+        }
+
         try hotkeyManager.start()
         hotstringManager.attach(to: hotkeyManager)
         isRunning = true
 
         if announce {
-            print("macahk is running. Press Ctrl+C to stop.")
+            print("macahk is running. Press Ctrl+Q or use the menu-bar item to quit (Ctrl+C also works from a terminal).")
         }
         if enterRunLoop {
             RunLoop.main.run()

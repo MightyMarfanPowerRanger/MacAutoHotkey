@@ -15,5 +15,13 @@ swift test                                    # unit tests
 .build/debug/macahk path/to/script.ahk        # run a script
 .build/debug/macahk --check-script script.ahk # parse-only validation
 .build/debug/macahk --check-accessibility     # TCC permission status
+.build/debug/macahk --debug-keys              # raw event dump (keycode/name/flags)
 Scripts/build_app.sh                          # build dist/MacAutoHotkey.app
 ```
+
+## Stopping scripts
+
+- **Ctrl+Q** — built-in quit hotkey (passthrough), registered unless the script defines its own `^q::`.
+- **Menu-bar "AHK" item** — every persistent CLI run shows one: Stop Script (Ctrl+Q) / Quit macahk.
+- **Ctrl+C** in the launching terminal.
+- Never Activity Monitor: process death releases the event tap automatically.
