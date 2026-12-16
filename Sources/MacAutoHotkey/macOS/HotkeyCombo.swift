@@ -49,8 +49,13 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
                 }
                 let (keyText, onKeyUp) = parseUpDownSuffix(comboText) ?? (comboText, false)
                 let key = normalizeKeyName(keyText)
-                guard KeyCodeMap.namedKeys[key] != nil || KeyCodeMap.mouseButtons[key] != nil else {
+                guard KeyCodeMap.namedKeys[key] != nil || KeyCodeMap.mouseButtons[key] != nil || KeyCodeMap.wheelNames.contains(key) else {
                     throw AHKError("Unsupported hotkey key '\(key)' in '\(text)'.")
+                }
+                // Wheel events have no up-event, so a key-up wheel hotkey could
+                // never fire — reject instead of silently never firing.
+                guard !onKeyUp || !KeyCodeMap.wheelNames.contains(key) else {
+                    throw AHKError("Wheel keys do not support the Up/Down suffix: '\(key)'.")
                 }
                 return HotkeyCombo(modifiers: modifiers, key: key, onKeyUp: onKeyUp)
             }
@@ -72,11 +77,19 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
         }
 
         let prefix = normalizeKeyName(parts[0])
+        // Wheel keys have no up-event, so a wheel prefix could never be
+        // released and would arm the combo forever.
+        guard !KeyCodeMap.wheelNames.contains(prefix) else {
+            throw AHKError("Wheel keys are not supported in custom combos: '\(prefix)'.")
+        }
         guard KeyCodeMap.namedKeys[prefix] != nil || KeyCodeMap.mouseButtons[prefix] != nil else {
             throw AHKError("Unsupported hotkey key '\(prefix)' in '\(original)'.")
         }
 
         let key = normalizeKeyName(parts[1])
+        guard !KeyCodeMap.wheelNames.contains(key) else {
+            throw AHKError("Wheel keys are not supported in custom combos: '\(key)'.")
+        }
         guard KeyCodeMap.namedKeys[key] != nil || KeyCodeMap.mouseButtons[key] != nil else {
             throw AHKError("Unsupported hotkey key '\(key)' in '\(original)'.")
         }

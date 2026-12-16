@@ -72,6 +72,7 @@ final class GlobalHotkeyManager {
             | (1 << CGEventType.rightMouseUp.rawValue)
             | (1 << CGEventType.otherMouseDown.rawValue)
             | (1 << CGEventType.otherMouseUp.rawValue)
+            | (1 << CGEventType.scrollWheel.rawValue)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -149,6 +150,30 @@ final class GlobalHotkeyManager {
             return Unmanaged.passUnretained(event)
         }
 
+        // Mouse wheel: the dominant axis maps to a wheel key name. Wheel
+        // events repeat legitimately, so each event fires independently (no
+        // auto-repeat suppression). Wheels can never be custom-combo keys,
+        // so multi-key state is untouched, and key observers must not see
+        // wheel events (hotstrings shouldn't react to scrolling).
+        // Note: natural-scrolling direction quirks are documented at the
+        // manual gate and deliberately not handled here.
+        if type == .scrollWheel {
+            let vertical = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+            let horizontal = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
+            guard vertical != 0 || horizontal != 0 else {
+                return Unmanaged.passUnretained(event)
+            }
+            let wheelName: String
+            if abs(vertical) >= abs(horizontal) {
+                wheelName = vertical > 0 ? "wheelup" : "wheeldown"
+            } else {
+                wheelName = horizontal > 0 ? "wheelright" : "wheelleft"
+            }
+            let modifiers = ModifierSet.from(eventFlags: event.flags)
+            let isSelfInjected = event.getIntegerValueField(.eventSourceUserData) == MacAutomation.eventSourceUserData
+            return matchSingleKey(modifiers: modifiers, key: wheelName, event: event, isSelfInjected: isSelfInjected)
+        }
+
         guard type == .keyDown || type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown else {
             return Unmanaged.passUnretained(event)
         }
@@ -189,20 +214,28 @@ final class GlobalHotkeyManager {
             return nil
         }
 
-        let eventCombo = HotkeyCombo(modifiers: modifiers, key: key)
-
         // Single-key hotkeys must not fire for a held prefix key.
         if !activeMultiKeys.contains(where: { $0.prefixKey == key }) {
-            if let registration = registrations[eventCombo],
-               registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
-                return fire(registration, event: event)
-            }
+            return matchSingleKey(modifiers: modifiers, key: key, event: event, isSelfInjected: isSelfInjected)
+        }
 
-            for registration in registrations.values
-            where registration.options.contains(.wildcard) && registration.combo.key == key && !registration.combo.onKeyUp {
-                if registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
-                    return fire(registration, event: event)
-                }
+        return Unmanaged.passUnretained(event)
+    }
+
+    /// Single-key matching shared by the keyDown path and the scrollWheel
+    /// path: exact combo lookup, then the wildcard scan. Never fires onKeyUp
+    /// registrations and never touches multi-key state.
+    private func matchSingleKey(modifiers: ModifierSet, key: String, event: CGEvent, isSelfInjected: Bool) -> Unmanaged<CGEvent>? {
+        let eventCombo = HotkeyCombo(modifiers: modifiers, key: key)
+        if let registration = registrations[eventCombo],
+           registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+            return fire(registration, event: event)
+        }
+
+        for registration in registrations.values
+        where registration.options.contains(.wildcard) && registration.combo.key == key && !registration.combo.onKeyUp {
+            if registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+                return fire(registration, event: event)
             }
         }
 

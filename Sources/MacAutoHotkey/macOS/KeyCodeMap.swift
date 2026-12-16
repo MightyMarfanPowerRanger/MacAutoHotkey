@@ -78,6 +78,10 @@ enum KeyCodeMap {
         4: "xbutton2"
     ]
 
+    /// AHK v2 wheel hotkey names. Wheel events have no key code and no
+    /// up/down state; they are matched by scroll direction at event time.
+    static let wheelNames: Set<String> = ["wheelup", "wheeldown", "wheelleft", "wheelright"]
+
     static let printable: [Character: (keyCode: CGKeyCode, shift: Bool)] = [
         "a": (0, false), "b": (11, false), "c": (8, false), "d": (2, false),
         "e": (14, false), "f": (3, false), "g": (5, false), "h": (4, false),
