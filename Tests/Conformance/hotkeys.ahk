@@ -36,7 +36,7 @@ LControl Up::MsgBox "Left Control released"
 
 ; --- Hotkey options ---
 *#c::MsgBox "wildcard Command+C (fires even with extra modifiers)"
-~^r::MsgBox "passthrough Control+R (R still reaches the app)"
+~z::MsgBox "passthrough z (z still gets typed in the focused app)"
 $^t::MsgBox "useHook Control+T (ignores script-sent events)"
 
 ; --- Custom combos ---

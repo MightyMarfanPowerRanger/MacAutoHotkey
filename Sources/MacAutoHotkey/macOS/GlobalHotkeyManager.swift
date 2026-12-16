@@ -79,6 +79,10 @@ final class GlobalHotkeyManager: @unchecked Sendable {
     /// Multi-key combos currently armed (their prefix key is held down).
     private var activeMultiKeys: Set<HotkeyCombo> = []
     private var keyObservers: [KeyObserver] = []
+    /// Diagnostic observers notified of EVERY tapped event type (used by
+    /// `macahk --debug-keys`); separate from keyObservers so hotstring
+    /// semantics are untouched.
+    private var debugObservers: [KeyObserver] = []
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
@@ -106,6 +110,13 @@ final class GlobalHotkeyManager: @unchecked Sendable {
         keyObservers.append(observer)
     }
 
+    /// Registers a diagnostic observer that sees every event the tap receives
+    /// (key down/up, mouse down/up, scroll, flags-changed, probes). Intended
+    /// for the CLI debug mode; production observers must use observeKeyEvents.
+    func observeAllEvents(_ observer: @escaping KeyObserver) {
+        debugObservers.append(observer)
+    }
+
     func start() throws {
         guard eventTap == nil else {
             return
@@ -122,6 +133,7 @@ final class GlobalHotkeyManager: @unchecked Sendable {
         let mask = (1 << CGEventType.null.rawValue)
             | (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
+            | (1 << CGEventType.flagsChanged.rawValue)
             | (1 << CGEventType.leftMouseDown.rawValue)
             | (1 << CGEventType.leftMouseUp.rawValue)
             | (1 << CGEventType.rightMouseDown.rawValue)
@@ -227,12 +239,15 @@ final class GlobalHotkeyManager: @unchecked Sendable {
         multiKeyRegistrations.removeAll()
         activeMultiKeys.removeAll()
         keyObservers.removeAll()
+        debugObservers.removeAll()
         // Hygiene: a stop()/start() cycle on the same manager must not carry
         // a stale miss count into a fresh, healthy tap.
         liveness = TapLiveness()
     }
 
     func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        debugObservers.forEach { $0(event) }
+
         // Watchdog: macOS disables the tap under load or on timeout and
         // delivers one of these events. Re-arm in-callback (the standard
         // response); liveness is NOT marked here — if the re-arm doesn't

@@ -179,4 +179,17 @@ struct HotkeyDispatchTests {
         drainMainRunLoop()
         #expect(!flag.fired)
     }
+
+    @Test("observeAllEvents sees keyUp and flagsChanged; key observers do not")
+    func debugObserverSeesAllEventKinds() {
+        let manager = GlobalHotkeyManager()
+        var debugCount = 0
+        var keyObserverCount = 0
+        manager.observeAllEvents { _ in debugCount += 1 }
+        manager.observeKeyEvents { _ in keyObserverCount += 1 }
+        _ = manager.handle(type: .keyUp, event: makeKeyEvent(0, down: false))
+        _ = manager.handle(type: .flagsChanged, event: makeKeyEvent(0, down: true))
+        #expect(debugCount == 2)
+        #expect(keyObserverCount == 0)
+    }
 }

@@ -20,6 +20,21 @@ final class CommandLineInterface {
             return
         }
 
+        if args.contains("--debug-keys") {
+            let manager = GlobalHotkeyManager()
+            manager.observeAllEvents { event in
+                let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+                let name = KeyCodeMap.keyNamesByCode[CGKeyCode(keyCode)] ?? "?"
+                let injected = event.getIntegerValueField(.eventSourceUserData) == MacAutomation.eventSourceUserData
+                let liveness = event.getIntegerValueField(.eventSourceUserData) == 0x4D41484C
+                print("type=\\(event.type.rawValue) keycode=\\(keyCode) name=\\(name) flags=\\(event.flags) injected=\\(injected) probe=\\(liveness)")
+            }
+            try manager.start()
+            print("Dumping raw key events. Press Ctrl+C to stop.")
+            RunLoop.main.run()
+            return
+        }
+
         if args.contains("--check-script") {
             guard let scriptPath = args.first(where: { !$0.hasPrefix("-") }) else {
                 throw AHKError("Missing script path.")
@@ -69,6 +84,7 @@ final class CommandLineInterface {
           macahk --check-script <script.ahk>
           macahk --keyboard-layout [characters]
           macahk --check-accessibility
+          macahk --debug-keys
 
         This prototype supports a focused v2-style subset:
           hotkeys, hotstrings, := variables, MsgBox, Send, MouseMove, Click, Sleep

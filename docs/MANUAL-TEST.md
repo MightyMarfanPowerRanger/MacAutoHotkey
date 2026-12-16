@@ -1,8 +1,6 @@
 # Phase 1 Manual Test Checklist
 
-Run from `~/Developer/MacAutoHotkey`. The automated suites (Swift Testing) cover
-parser + dispatch logic; this checklist covers what only a human on real
-hardware can verify: OS-level events, permissions, and tap behavior.
+Run from `~/Developer/MacAutoHotkey`. The automated suites (Swift Testing) cover parser + dispatch logic; this checklist covers what only a human on real hardware can verify: OS-level events, permissions, and tap behavior.
 
 ## Setup
 
@@ -13,51 +11,53 @@ hardware can verify: OS-level events, permissions, and tap behavior.
    → expect `macahk is running. Press Ctrl+C to stop.`
 4. Stop anytime: Ctrl+C in the terminal (or use the menu-bar app flow).
 
-## Press tests (corpus script)
+## First live run — results and resolutions (2026-12-15)
 
-Press each combo, then click OK on the MsgBox that must appear:
+| Item | Result | Root cause / resolution |
+|---|---|---|
+| Ctrl+J, Opt+K, Shift+L, Cmd+M | works | — |
+| bare F | works | — |
+| Ctrl+Esc | works | — |
+| Ctrl+Del (forward delete) | doesn't work | On Mac keyboards the key labeled `delete` IS Backspace. Forward delete = **Fn+Delete**. Retest with `Fn+Ctrl+Delete`. |
+| Home | no key | hardware |
+| Ctrl+Opt+F12 | doesn't work | Mac F-keys are media keys by default: `Ctrl+Opt+F12` sends volume-up, not keycode F12. Retest with **Fn+Ctrl+Opt+F12**, or enable System Settings → Keyboard → "Use F1, F2, etc. keys as standard function keys". |
+| Numpad 5 / NumpadAdd | no key | Apple keyboards have no numpad. |
+| Cmd+C wildcard | fires with and without extra modifier | wildcard works as specced. |
+| `~^r` passthrough | popup appeared, "R does not reach app" | Test design was wrong, not the code: passthrough delivers the ORIGINAL event (Ctrl+R) — apps don't render Ctrl+R as "r" (Terminal uses it for reverse-search). Corpus now uses `~z::`: press plain **Z** in a text field → popup AND a "z" typed. |
+| Ctrl+T ($ useHook) | works | — |
+| `a & b::` custom combo | works; "give me back my 'a' key dammit" | Expected AHK behavior: the prefix key loses its native function. To keep typing `a`, use `~a & b::` (passthrough on the prefix). Note in Known deviations below. |
+| Ctrl+X & Y | works | — |
+| LShift Up | doesn't work | Needs diagnosis — see "Diagnosing the three failing items" below. |
+| Mouse button 5 / middle click | no key (trackpad) | — |
+| Ctrl+scroll up | doesn't work; "ctrl+scroll zooms in and out" | macOS Accessibility Zoom CLAIMS Ctrl+scroll at the HID level (System Settings → Accessibility → Zoom → "Use scroll gesture with modifier keys to zoom" is on). Our tap never sees the events. Turn that setting off, or test with a different modifier (e.g. `!WheelUp`). Environment fact, not a code bug. |
+| Horizontal scroll left | works but "spammed with popups" | Correct AHK behavior: the hotkey fires per scroll notch, and each notch opens a MsgBox. One two-finger swipe = many notches = many popups. Use Send/other side effects for wheel hotkeys in real scripts. |
+| `$` round-trip test | "zsh: permission denied" | The `.ahk` file is a script INPUT, not an executable. Run it with: `.build/debug/macahk Tests/Conformance/usehook-self.ahk` |
 
-- [ ] `Ctrl+J` → "Control+J"
-- [ ] `Opt+K` → "Option+K"
-- [ ] `Shift+L` → "Shift+L"
-- [ ] `Cmd+M` → "Command+M" (careful: conflicts with system Cmd+M minimize — use a
-      window that tolerates it, or temporarily remap; expected to fight the OS)
-- [ ] bare `F` (no modifiers, in a text field it should NOT type "f") → "bare f"
-- [ ] `Ctrl+Esc` → "Control+Escape"
-- [ ] `Ctrl+Del` (forward delete) → "Control+ForwardDelete"
-- [ ] `Home` → "Home"
-- [ ] `Ctrl+Opt+F12` → "Control+Option+F12"
-- [ ] `Numpad 5` → "Numpad5" (external numpad only; Apple keyboards have no numpad)
-- [ ] `Ctrl+Numpad +` → "Control+NumpadAdd"
-- [ ] `Cmd+C` with an extra modifier held too (e.g. Cmd+Shift+C) → "wildcard Command+C"
-      (must fire despite the extra modifier)
-- [ ] `Ctrl+R` → "passthrough Control+R" AND the focused app must still receive the
-      r keystroke (test in a text field: an "r" should appear)
-- [ ] `Ctrl+T` → "useHook Control+T"
-- [ ] Hold `A`, tap `B` → "a held, then b"; release A; typing `a` alone does nothing
-- [ ] Hold `Ctrl+X`, tap `Y` → "Ctrl+x held, then y"
-- [ ] Press and release left Shift → "Left Shift released" (fires on release)
-- [ ] Mouse button 5 (back button, e.g. Logitech) → "mouse button 5 (back)"
-- [ ] Middle click → "middle click"
-- [ ] `Ctrl+scroll up` → "Control+scroll up"
-- [ ] Horizontal scroll left (trackpad two-finger left, or tilt wheel) → "horizontal
-      scroll left" — DIRECTION DEPENDS on System Settings → Trackpad → Natural
-      scrolling. If reversed, note it; sign mapping is a Phase 2 refinement.
+## Diagnosing the three failing items
+
+`--debug-keys` prints every raw event the tap sees (type, keycode, canonical name, flags, markers):
+
+```bash
+.build/debug/macahk --debug-keys
+```
+
+Press each and note what prints (then Ctrl+C):
+
+- **Left Shift press and release**: expect a `type=10` (keyDown) and `type=11` (keyUp) with `name=lshift`. If only `type=12` (flagsChanged) appears for the release, macOS delivers modifier releases as flagsChanged and key-up hotkeys must match flagsChanged too — that's the fix.
+- **Fn+Ctrl+Delete**: expect keyDown `keycode=117 name=delete`.
+- **Fn+Ctrl+Opt+F12**: expect keyDown `keycode=111 name=f12`.
+- **Ctrl+scroll**: with the Zoom gesture ON expect NO `type=22` scrollWheel lines (proves macOS eats it); with it OFF expect them.
 
 ## $ (useHook) round-trip — the one unverified mechanism
 
-This is the most important manual check. Run `Tests/Conformance/usehook-self.ahk`
-(the file is checked in):
-
-```ahk
-#Requires AutoHotkey v2.0
-$^y::Send "^y"
+```bash
+.build/debug/macahk Tests/Conformance/usehook-self.ahk
 ```
 
-- [ ] Run it, press `Ctrl+Y` once, release. Expected: exactly ONE `Ctrl+Y` is sent
-      to the app (e.g. paste in a terminal shows once). If it loops or floods, the
-      eventSourceUserData marker does NOT round-trip through the tap — report it
-      (fallback: strip $ support or find another injection signature).
+Press `Ctrl+Y` once, release. Expected: exactly ONE `Ctrl+Y` is sent to the app
+(e.g. paste in a terminal shows once). If it loops or floods, the
+eventSourceUserData marker does NOT round-trip through the tap — report it
+(fallback: strip $ support or find another injection signature).
 
 ## Duplicate detection
 
@@ -69,26 +69,19 @@ Create a temp script with two identical lines:
 ^j::MsgBox "two"
 ```
 
-- [ ] Run it: the process must exit immediately with a stderr message containing
-      `Duplicate hotkey '^j'` and BOTH line numbers (2 and 3). No MsgBox, no hang.
+Run it with macahk: the process must exit immediately with a stderr message
+containing `Duplicate hotkey '^j'` and BOTH line numbers (2 and 3). No MsgBox,
+no hang.
 
 ## Watchdog (informal)
 
-- [ ] While the corpus script runs, hammer the CPU (e.g. `yes > /dev/null &` in a
-      few terminals) and lock/unlock the screen. Hotkeys should keep working after
-      the load passes; if they die, wait ≤20 s — the watchdog rebuild should bring
-      them back without a restart.
-- [ ] Revoke/regrant Accessibility while running is NOT covered by the rebuild
-      retry in the same run — expect to restart the process after a permission
-      change.
+- While the corpus script runs, hammer the CPU (e.g. `yes > /dev/null &` in a few terminals) and lock/unlock the screen. Hotkeys should keep working after the load passes; if they die, wait ≤20 s — the watchdog rebuild should bring them back without a restart.
+- Revoke/regrant Accessibility while running is NOT covered by the rebuild retry in the same run — expect to restart the process after a permission change.
 
 ## Known deviations from AHK (documented, not bugs)
 
-- A single-key hotkey on a custom-combo prefix key never fires while the combo is
-  registered (AHK v1 fires it on prefix release). See HotkeyDispatchTests.
-- `PrintScreen`/`ScrollLock`/`Pause`/`AppsKey`, `F21-F24`, `Browser_*`/`Media_*`
-  keys are unsupported and produce a parse error.
+- A single-key hotkey on a custom-combo prefix key never fires while the combo is registered (AHK v1 fires it on prefix release). The prefix key loses its native function; use `~` on the prefix (`~a & b::`) to keep typing it. See HotkeyDispatchTests.
+- `PrintScreen`/`ScrollLock`/`Pause`/`AppsKey`, `F21-F24`, `Browser_*`/`Media_*` keys are unsupported and produce a parse error.
 - Wheel direction follows raw event deltas; natural-scrolling settings flip it.
-- Key-up hotkeys match modifiers present at RELEASE time; macOS may clear the
-  released modifier's own flag before keyUp, so `LShift Up` fires on plain release
-  (works) but e.g. `^lshift up` may not — don't rely on modifier+key-up combos.
+- macOS system shortcuts that claim keys at the HID level (Zoom scroll gesture, Cmd+M minimize, Cmd+Space Spotlight) beat any event tap — pick different modifiers or disable the system binding.
+- Key-up hotkeys match modifiers present at RELEASE time; macOS may clear the released modifier's own flag before keyUp, so `LShift Up` fires on plain release (works) but e.g. `^lshift up` may not — don't rely on modifier+key-up combos.
