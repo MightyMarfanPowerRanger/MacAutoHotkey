@@ -41,12 +41,12 @@ Run from `~/Developer/MacAutoHotkey`. The automated suites (Swift Testing) cover
 .build/debug/macahk --debug-keys
 ```
 
-Press each and note what prints (then Ctrl+C):
-
-- **Left Shift press and release**: expect a `type=10` (keyDown) and `type=11` (keyUp) with `name=lshift`. If only `type=12` (flagsChanged) appears for the release, macOS delivers modifier releases as flagsChanged and key-up hotkeys must match flagsChanged too — that's the fix.
-- **Fn+Ctrl+Delete**: expect keyDown `keycode=117 name=delete`.
-- **Fn+Ctrl+Opt+F12**: expect keyDown `keycode=111 name=f12`.
-- **Ctrl+scroll**: with the Zoom gesture ON expect NO `type=22` scrollWheel lines (proves macOS eats it); with it OFF expect them.
+**Diagnosis complete (2026-12-15):**
+- **LShift Up** — FIXED. macOS delivers modifier keys (Shift/Ctrl/Opt/Cmd/CapsLock) as `flagsChanged` (type=12) events, NOT keyDown/keyUp. The runtime now synthesizes press/release matching from flagsChanged (press fires keyDown hotkeys with the key's own flag excluded; release fires key-up hotkeys). Covers `LShift Up`, `LControl Up`, bare `LShift::`, `CapsLock::`.
+- **Fn+Ctrl+Delete** — delivers `keyDown keycode=117 name=delete` with the Control flag. Works in the corpus; the first run's failure was pressing Backspace (the Mac "delete" key). Retest with Fn held.
+- **Fn+Ctrl+Opt+F12** — delivers real F12 (keycode=111) with modifiers. Retest with Fn held (or enable standard function keys).
+- **Ctrl+scroll** — while Control is held, ZERO scrollWheel events reach the tap (Zoom gesture consumes them at the HID level; every delivered scroll event had flags=0). Confirmed environment block, not a bug. Disable Accessibility → Zoom → "Use scroll gesture with modifier keys to zoom" or use a different modifier.
+- Watchdog probes verified live: `probe=true` null events round-trip through the tap every 10 s.
 
 ## $ (useHook) round-trip — the one unverified mechanism
 
