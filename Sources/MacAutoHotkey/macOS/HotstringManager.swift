@@ -53,6 +53,15 @@ final class HotstringManager {
     }
 
     private func record(event: CGEvent) {
+        // Defense in depth: our own injected events (Send, hotstring
+        // backspaces/replacements) must never feed the recognizer — AHK's
+        // Send does not trigger hotstrings, and an injected re-match of the
+        // just-fired trigger is the recursion path the clear-before-fire
+        // ordering also guards against.
+        if event.getIntegerValueField(.eventSourceUserData) == MacAutomation.eventSourceUserData {
+            return
+        }
+
         switch event.type {
         case .keyDown:
             guard let chars = event.characters, !chars.isEmpty else {
@@ -69,11 +78,17 @@ final class HotstringManager {
     private func handle(character: Character) {
         if isEndingCharacter(character) {
             // Ending character: match against the buffer BEFORE this char.
-            // The buffer clears whether or not anything matched.
+            // Clear the buffer BEFORE firing: the handler may inject events
+            // (backspaces, replacement text) that re-enter this observer
+            // synchronously — with the old buffer still present, an X
+            // hotstring's backspaces re-matched the trigger and recursed
+            // into an infinite fire loop.
             if let match = bestMatch(requireAutoTrigger: false) {
+                buffer.removeAll()
                 fire(match, consumedEndingCharacter: true)
+            } else {
+                buffer.removeAll()
             }
-            buffer.removeAll()
             return
         }
 
@@ -85,8 +100,8 @@ final class HotstringManager {
         // Auto-trigger (*) hotstrings fire immediately after the trigger
         // text, no ending character needed. O has no effect here.
         if let match = bestMatch(requireAutoTrigger: true) {
-            fire(match, consumedEndingCharacter: false)
             buffer.removeAll()
+            fire(match, consumedEndingCharacter: false)
         }
     }
 

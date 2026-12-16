@@ -66,4 +66,34 @@ struct HotstringDispatchSeamTests {
         #expect(typed.calls[0].replacement == "be right back")
         #expect(executed.calls.count == 1)
     }
+
+    @Test("re-entrant ending-char injection does not recurse (X spam regression)")
+    func reentrantEndingCharInjectionDoesNotRecurse() throws {
+        let manager = HotstringManager()
+        let script = try ScriptParser(source: "::btw::x").parse()
+        var fires = 0
+        try #require(script.hotstrings.count == 1)
+        manager.register(script.hotstrings[0]) { _, _ in
+            fires += 1
+            // Simulates the handler's own injected backspace arriving as an
+            // ending character while the fire is still in progress.
+            manager.handleTyped(text: " ")
+        }
+        manager.handleTyped(text: "btw ")
+        #expect(fires == 1)
+    }
+
+    @Test("re-entrant auto-trigger injection does not recurse")
+    func reentrantAutoTriggerInjectionDoesNotRecurse() throws {
+        let manager = HotstringManager()
+        let script = try ScriptParser(source: ":*:brb::x").parse()
+        var fires = 0
+        try #require(script.hotstrings.count == 1)
+        manager.register(script.hotstrings[0]) { _, _ in
+            fires += 1
+            manager.handleTyped(text: " ")
+        }
+        manager.handleTyped(text: "brb")
+        #expect(fires == 1)
+    }
 }
