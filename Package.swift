@@ -14,6 +14,10 @@ let package = Package(
         .executableTarget(
             name: "MacAutoHotkey",
             path: "Sources/MacAutoHotkey"
+        ),
+        .testTarget(
+            name: "MacAutoHotkeyTests",
+            dependencies: ["MacAutoHotkey"]
         )
     ]
 )
