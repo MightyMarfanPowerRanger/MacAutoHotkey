@@ -7,12 +7,22 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
     /// For AHK custom combos ("prefix & key"): the first key, which must be
     /// held while the second is pressed. Nil for normal hotkeys.
     var prefixKey: String? = nil
+    /// True for "key up::" hotkeys, which fire when the key is released.
+    /// Part of Hashable identity: a key and its "key Up" variant are
+    /// different hotkeys.
+    var onKeyUp: Bool = false
 
     var description: String {
+        var text: String
         if let prefixKey {
-            return "\(modifiers.description)\(prefixKey) & \(key)"
+            text = "\(modifiers.description)\(prefixKey) & \(key)"
+        } else {
+            text = "\(modifiers.description)\(key)"
         }
-        return "\(modifiers.description)\(key)"
+        if onKeyUp {
+            text += " up"
+        }
+        return text
     }
 
     static func parse(_ text: String) throws -> HotkeyCombo {
@@ -37,11 +47,12 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
                 if comboText.contains("&") {
                     return try parseMultiKey(comboText, modifiers: modifiers, original: text)
                 }
-                let key = normalizeKeyName(comboText)
+                let (keyText, onKeyUp) = parseUpDownSuffix(comboText) ?? (comboText, false)
+                let key = normalizeKeyName(keyText)
                 guard KeyCodeMap.namedKeys[key] != nil || KeyCodeMap.mouseButtons[key] != nil else {
                     throw AHKError("Unsupported hotkey key '\(key)' in '\(text)'.")
                 }
-                return HotkeyCombo(modifiers: modifiers, key: key)
+                return HotkeyCombo(modifiers: modifiers, key: key, onKeyUp: onKeyUp)
             }
             remainder.removeFirst()
         }
@@ -55,6 +66,9 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
         let parts = comboText.split(separator: "&", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
         guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else {
             throw AHKError("Invalid multi-key combo '\(original)': expected 'prefix & key'.")
+        }
+        guard parseUpDownSuffix(parts[0]) == nil, parseUpDownSuffix(parts[1]) == nil else {
+            throw AHKError("Custom combos do not support the Up/Down suffix.")
         }
 
         let prefix = normalizeKeyName(parts[0])
@@ -106,6 +120,22 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
     private static func normalizeKeyName(_ text: String) -> String {
         let lowercased = text.trimmingCharacters(in: .whitespaces).lowercased()
         return KeyCodeMap.canonicalName(for: lowercased) ?? lowercased
+    }
+
+    /// Detects an AHK Up/Down suffix ("key up::" / "key down::"). The space
+    /// before the word is required — "aUp" is a (bogus) key name, not a
+    /// suffix. Returns the stripped key text and whether the hotkey fires on
+    /// key-up, or nil when no suffix is present.
+    private static func parseUpDownSuffix(_ text: String) -> (keyText: String, onKeyUp: Bool)? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let lowercased = trimmed.lowercased()
+        if lowercased.hasSuffix(" up") {
+            return (String(trimmed.dropLast(3)), true)
+        }
+        if lowercased.hasSuffix(" down") {
+            return (String(trimmed.dropLast(5)), false)
+        }
+        return nil
     }
 }
 

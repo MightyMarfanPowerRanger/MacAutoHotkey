@@ -109,8 +109,40 @@ final class GlobalHotkeyManager {
     }
 
     func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        // Key-ups and mouse-ups never fire hotkeys; they release held prefix keys.
-        if type == .keyUp || type == .leftMouseUp || type == .rightMouseUp || type == .otherMouseUp {
+        // Keyboard key-ups release held prefix keys and can fire "key up"
+        // hotkeys. Key-up events are ALWAYS passed through — swallowing the
+        // up while the down passed through could stick modifiers.
+        if type == .keyUp {
+            let modifiers = ModifierSet.from(eventFlags: event.flags)
+            guard let key = keyName(for: event, type: type) else {
+                return Unmanaged.passUnretained(event)
+            }
+            activeMultiKeys = activeMultiKeys.filter { $0.prefixKey != key }
+
+            let isSelfInjected = event.getIntegerValueField(.eventSourceUserData) == MacAutomation.eventSourceUserData
+            let eventCombo = HotkeyCombo(modifiers: modifiers, key: key, onKeyUp: true)
+
+            if let registration = registrations[eventCombo],
+               registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+                _ = fire(registration, event: event, alwaysPassThrough: true)
+                return Unmanaged.passUnretained(event)
+            }
+
+            for registration in registrations.values
+            where registration.options.contains(.wildcard)
+                && registration.combo.key == key
+                && registration.combo.onKeyUp {
+                if registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+                    _ = fire(registration, event: event, alwaysPassThrough: true)
+                    return Unmanaged.passUnretained(event)
+                }
+            }
+
+            return Unmanaged.passUnretained(event)
+        }
+
+        // Mouse-ups never fire hotkeys; they release held prefix keys.
+        if type == .leftMouseUp || type == .rightMouseUp || type == .otherMouseUp {
             if let key = keyName(for: event, type: type) {
                 activeMultiKeys = activeMultiKeys.filter { $0.prefixKey != key }
             }
@@ -167,7 +199,7 @@ final class GlobalHotkeyManager {
             }
 
             for registration in registrations.values
-            where registration.options.contains(.wildcard) && registration.combo.key == key {
+            where registration.options.contains(.wildcard) && registration.combo.key == key && !registration.combo.onKeyUp {
                 if registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
                     return fire(registration, event: event)
                 }
@@ -177,12 +209,12 @@ final class GlobalHotkeyManager {
         return Unmanaged.passUnretained(event)
     }
 
-    private func fire(_ registration: Registration, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func fire(_ registration: Registration, event: CGEvent, alwaysPassThrough: Bool = false) -> Unmanaged<CGEvent>? {
         let scheduled = ScheduledHotkeyHandler(registration.handler)
         RunLoop.main.perform {
             scheduled()
         }
-        if registration.options.contains(.passthrough) {
+        if alwaysPassThrough || registration.options.contains(.passthrough) {
             return Unmanaged.passUnretained(event)
         }
         return nil
