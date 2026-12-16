@@ -54,10 +54,14 @@ Run from `~/Developer/MacAutoHotkey`. The automated suites (Swift Testing) cover
 .build/debug/macahk Tests/Conformance/usehook-self.ahk
 ```
 
-Press `Ctrl+Y` once, release. Expected: exactly ONE `Ctrl+Y` is sent to the app
-(e.g. paste in a terminal shows once). If it loops or floods, the
-eventSourceUserData marker does NOT round-trip through the tap — report it
-(fallback: strip $ support or find another injection signature).
+Press plain **A** once in a text field. Expected: exactly ONE "a" is typed,
+no flood. If it floods with a's, the eventSourceUserData marker does NOT
+round-trip through the tap — report it (fallback: strip $ support or find
+another injection signature).
+
+(Original design used `$^y::Send "^y"`, but Send does not implement AHK
+modifier syntax yet — Phase 3 — so it typed the literal characters "^y" and
+never re-matched. `$a::Send "a"` self-matches directly.)
 
 ## Duplicate detection
 
