@@ -4,9 +4,15 @@ import Foundation
 struct HotkeyCombo: Hashable, CustomStringConvertible {
     var modifiers: ModifierSet
     var key: String
+    /// For AHK custom combos ("prefix & key"): the first key, which must be
+    /// held while the second is pressed. Nil for normal hotkeys.
+    var prefixKey: String? = nil
 
     var description: String {
-        "\(modifiers.description)\(key)"
+        if let prefixKey {
+            return "\(modifiers.description)\(prefixKey) & \(key)"
+        }
+        return "\(modifiers.description)\(key)"
     }
 
     static func parse(_ text: String) throws -> HotkeyCombo {
@@ -24,10 +30,14 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
             case "#":
                 modifiers.insert(.command)
             default:
-                let key = normalizeKeyName(remainder.trimmingCharacters(in: .whitespaces))
-                guard !key.isEmpty else {
+                let comboText = remainder.trimmingCharacters(in: .whitespaces)
+                guard !comboText.isEmpty else {
                     throw AHKError("Hotkey '\(text)' has no key.")
                 }
+                if comboText.contains("&") {
+                    return try parseMultiKey(comboText, modifiers: modifiers, original: text)
+                }
+                let key = normalizeKeyName(comboText)
                 guard KeyCodeMap.namedKeys[key] != nil || KeyCodeMap.mouseButtons[key] != nil else {
                     throw AHKError("Unsupported hotkey key '\(key)' in '\(text)'.")
                 }
@@ -37,6 +47,27 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
         }
 
         throw AHKError("Hotkey '\(text)' has no key.")
+    }
+
+    /// Parses "prefix & key" custom combos. Modifiers bind to the prefix side
+    /// only (AHK rule: only the first key may carry modifiers).
+    private static func parseMultiKey(_ comboText: String, modifiers: ModifierSet, original: String) throws -> HotkeyCombo {
+        let parts = comboText.split(separator: "&", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else {
+            throw AHKError("Invalid multi-key combo '\(original)': expected 'prefix & key'.")
+        }
+
+        let prefix = normalizeKeyName(parts[0])
+        guard KeyCodeMap.namedKeys[prefix] != nil || KeyCodeMap.mouseButtons[prefix] != nil else {
+            throw AHKError("Unsupported hotkey key '\(prefix)' in '\(original)'.")
+        }
+
+        let key = normalizeKeyName(parts[1])
+        guard KeyCodeMap.namedKeys[key] != nil || KeyCodeMap.mouseButtons[key] != nil else {
+            throw AHKError("Unsupported hotkey key '\(key)' in '\(original)'.")
+        }
+
+        return HotkeyCombo(modifiers: modifiers, key: key, prefixKey: prefix)
     }
 
     static func splitOptions(from text: String) -> (options: HotkeyOptions, remainder: String) {
@@ -61,20 +92,8 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
     }
 
     static func looksLikeHotkey(_ text: String) -> Bool {
-        guard !text.isEmpty else {
-            return false
-        }
-        let key = parsedKeyName(from: text)
-        guard !key.isEmpty else {
-            return false
-        }
-        if KeyCodeMap.mouseButtons[key] != nil {
-            return true
-        }
-        if let canonical = KeyCodeMap.canonicalName(for: key), KeyCodeMap.namedKeys[canonical] != nil {
-            return true
-        }
-        return false
+        let (_, remainder) = splitOptions(from: text)
+        return (try? parse(remainder)) != nil
     }
 
     static func lineStartsWithHotkey(_ text: String) -> Bool {
@@ -82,14 +101,6 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
             return false
         }
         return looksLikeHotkey(String(text[..<range.lowerBound]))
-    }
-
-    private static func parsedKeyName(from text: String) -> String {
-        var remainder = text.trimmingCharacters(in: .whitespaces)
-        while let first = remainder.first, ["^", "!", "+", "#", "*", "~", "$"].contains(first) {
-            remainder.removeFirst()
-        }
-        return normalizeKeyName(remainder)
     }
 
     private static func normalizeKeyName(_ text: String) -> String {

@@ -19,15 +19,40 @@ final class GlobalHotkeyManager {
             }
             return combo.modifiers == eventModifiers
         }
+
+        /// True when this registration's prefix key is pressed. AHK custom
+        /// combos act as though they have the wildcard modifier by default:
+        /// extra modifiers never block arming. The useHook + self-injection
+        /// rule still applies.
+        func isPrefixTrigger(forKey key: String, eventModifiers: ModifierSet, isSelfInjected: Bool) -> Bool {
+            combo.prefixKey == key
+                && !(isSelfInjected && options.contains(.useHook))
+                && combo.modifiers.isSubset(of: eventModifiers)
+        }
+
+        /// True when the given key completes this multi-key combo. Modifiers on
+        /// the completing event are ignored (AHK custom-combo semantics); only
+        /// the useHook + self-injection rule applies.
+        func completes(withKey key: String, isSelfInjected: Bool) -> Bool {
+            combo.key == key && !(options.contains(.useHook) && isSelfInjected)
+        }
     }
 
     private var registrations: [HotkeyCombo: Registration] = [:]
+    private var multiKeyRegistrations: [Registration] = []
+    /// Multi-key combos currently armed (their prefix key is held down).
+    private var activeMultiKeys: Set<HotkeyCombo> = []
     private var keyObservers: [KeyObserver] = []
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
     func register(combo: HotkeyCombo, options: HotkeyOptions = HotkeyOptions(), handler: @escaping Handler) {
-        registrations[combo] = Registration(combo: combo, handler: handler, options: options)
+        let registration = Registration(combo: combo, handler: handler, options: options)
+        registrations[combo] = registration
+        if combo.prefixKey != nil {
+            multiKeyRegistrations.removeAll { $0.combo == combo }
+            multiKeyRegistrations.append(registration)
+        }
     }
 
     func observeKeyEvents(_ observer: @escaping KeyObserver) {
@@ -40,9 +65,13 @@ final class GlobalHotkeyManager {
         }
 
         let mask = (1 << CGEventType.keyDown.rawValue)
+            | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.leftMouseDown.rawValue)
+            | (1 << CGEventType.leftMouseUp.rawValue)
             | (1 << CGEventType.rightMouseDown.rawValue)
+            | (1 << CGEventType.rightMouseUp.rawValue)
             | (1 << CGEventType.otherMouseDown.rawValue)
+            | (1 << CGEventType.otherMouseUp.rawValue)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -74,10 +103,20 @@ final class GlobalHotkeyManager {
         eventTap = nil
         runLoopSource = nil
         registrations.removeAll()
+        multiKeyRegistrations.removeAll()
+        activeMultiKeys.removeAll()
         keyObservers.removeAll()
     }
 
-    fileprivate func handle(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        // Key-ups and mouse-ups never fire hotkeys; they release held prefix keys.
+        if type == .keyUp || type == .leftMouseUp || type == .rightMouseUp || type == .otherMouseUp {
+            if let key = keyName(for: event, type: type) {
+                activeMultiKeys = activeMultiKeys.filter { $0.prefixKey != key }
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
         guard type == .keyDown || type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown else {
             return Unmanaged.passUnretained(event)
         }
@@ -90,17 +129,48 @@ final class GlobalHotkeyManager {
         }
 
         let isSelfInjected = event.getIntegerValueField(.eventSourceUserData) == MacAutomation.eventSourceUserData
-        let eventCombo = HotkeyCombo(modifiers: modifiers, key: key)
 
-        if let registration = registrations[eventCombo],
-           registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
-            return fire(registration, event: event)
+        // Auto-repeat of a held prefix key: swallow it without re-activating
+        // or firing the prefix key's own single-key hotkey.
+        if type == .keyDown, activeMultiKeys.contains(where: { $0.prefixKey == key }) {
+            return nil
         }
 
-        for registration in registrations.values
-        where registration.options.contains(.wildcard) && registration.combo.key == key {
-            if registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+        // Suffix completion: while a prefix is held, its suffix key fires the
+        // combo on keyDown. Modifiers on the completing event are ignored.
+        for registration in multiKeyRegistrations
+        where activeMultiKeys.contains(registration.combo) {
+            if registration.completes(withKey: key, isSelfInjected: isSelfInjected) {
                 return fire(registration, event: event)
+            }
+        }
+
+        // Prefix activation: a multi-key prefix press claims the key. The
+        // prefix keyDown is swallowed (unless passthrough) and does not fire
+        // any single-key hotkey on the same key.
+        for registration in multiKeyRegistrations
+        where registration.isPrefixTrigger(forKey: key, eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+            activeMultiKeys.insert(registration.combo)
+            if registration.options.contains(.passthrough) {
+                return Unmanaged.passUnretained(event)
+            }
+            return nil
+        }
+
+        let eventCombo = HotkeyCombo(modifiers: modifiers, key: key)
+
+        // Single-key hotkeys must not fire for a held prefix key.
+        if !activeMultiKeys.contains(where: { $0.prefixKey == key }) {
+            if let registration = registrations[eventCombo],
+               registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+                return fire(registration, event: event)
+            }
+
+            for registration in registrations.values
+            where registration.options.contains(.wildcard) && registration.combo.key == key {
+                if registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+                    return fire(registration, event: event)
+                }
             }
         }
 
@@ -120,14 +190,14 @@ final class GlobalHotkeyManager {
 
     private func keyName(for event: CGEvent, type: CGEventType) -> String? {
         switch type {
-        case .keyDown:
+        case .keyDown, .keyUp:
             let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
             return KeyCodeMap.keyNamesByCode[keyCode]
-        case .leftMouseDown:
+        case .leftMouseDown, .leftMouseUp:
             return "lbutton"
-        case .rightMouseDown:
+        case .rightMouseDown, .rightMouseUp:
             return "rbutton"
-        case .otherMouseDown:
+        case .otherMouseDown, .otherMouseUp:
             let rawButton = event.getIntegerValueField(.mouseEventButtonNumber)
             return KeyCodeMap.mouseButtonNames[rawButton]
         default:
@@ -153,5 +223,5 @@ private let eventTapCallback: CGEventTapCallBack = { proxy, type, event, refcon 
         return Unmanaged.passUnretained(event)
     }
     let manager = Unmanaged<GlobalHotkeyManager>.fromOpaque(refcon).takeUnretainedValue()
-    return manager.handle(proxy: proxy, type: type, event: event)
+    return manager.handle(type: type, event: event)
 }
