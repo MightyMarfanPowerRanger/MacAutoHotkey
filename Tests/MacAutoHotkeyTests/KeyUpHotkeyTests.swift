@@ -79,7 +79,7 @@ struct KeyUpDispatchTests {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
         let combo = try HotkeyCombo.parse("a up")
-        manager.register(combo: combo, handler: { flag.fired = true })
+        try manager.register(combo: combo, handler: { flag.fired = true })
 
         #expect(manager.handle(type: .keyDown, event: makeKeyEvent(0, down: true)) != nil)
         drainMainRunLoop()
@@ -95,7 +95,7 @@ struct KeyUpDispatchTests {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
         let combo = try HotkeyCombo.parse("^a up")
-        manager.register(combo: combo, handler: { flag.fired = true })
+        try manager.register(combo: combo, handler: { flag.fired = true })
 
         #expect(manager.handle(type: .keyUp, event: makeKeyEvent(0, down: false)) != nil)
         drainMainRunLoop()
@@ -112,7 +112,7 @@ struct KeyUpDispatchTests {
         let flag = Flag()
         let (options, remainder) = HotkeyCombo.splitOptions(from: "*a up")
         let combo = try HotkeyCombo.parse(remainder)
-        manager.register(combo: combo, options: options, handler: { flag.fired = true })
+        try manager.register(combo: combo, options: options, handler: { flag.fired = true })
 
         #expect(manager.handle(type: .keyUp, event: makeKeyEvent(0, down: false, flags: [.maskControl, .maskShift])) != nil)
         drainMainRunLoop()
@@ -125,7 +125,7 @@ struct KeyUpDispatchTests {
         let flag = Flag()
         let (options, remainder) = HotkeyCombo.splitOptions(from: "$a up")
         let combo = try HotkeyCombo.parse(remainder)
-        manager.register(combo: combo, options: options, handler: { flag.fired = true })
+        try manager.register(combo: combo, options: options, handler: { flag.fired = true })
 
         let event = makeKeyEvent(0, down: false)
         event.setIntegerValueField(.eventSourceUserData, value: MacAutomation.eventSourceUserData)
@@ -141,8 +141,8 @@ struct KeyUpDispatchTests {
         let upFlag = Flag()
         let combo = try HotkeyCombo.parse("a & b")
         let keyUp = try HotkeyCombo.parse("a up")
-        manager.register(combo: combo, handler: { comboFlag.fired = true })
-        manager.register(combo: keyUp, handler: { upFlag.fired = true })
+        try manager.register(combo: combo, handler: { comboFlag.fired = true })
+        try manager.register(combo: keyUp, handler: { upFlag.fired = true })
 
         // a down arms the combo and does not fire the key-up hotkey.
         #expect(manager.handle(type: .keyDown, event: makeKeyEvent(0, down: true)) == nil)

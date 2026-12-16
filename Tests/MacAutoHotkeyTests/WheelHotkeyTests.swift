@@ -93,7 +93,7 @@ struct WheelHotkeyTests {
     func wheelUpFiresAndSwallows() throws {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
-        manager.register(combo: try HotkeyCombo.parse("wheelup"), handler: { flag.fired = true })
+        try manager.register(combo: try HotkeyCombo.parse("wheelup"), handler: { flag.fired = true })
         let result = manager.handle(type: .scrollWheel, event: makeScrollEvent(wheel1: 5))
         #expect(result == nil)
         drainMainRunLoop()
@@ -104,7 +104,7 @@ struct WheelHotkeyTests {
     func wheelDownFires() throws {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
-        manager.register(combo: try HotkeyCombo.parse("wheeldown"), handler: { flag.fired = true })
+        try manager.register(combo: try HotkeyCombo.parse("wheeldown"), handler: { flag.fired = true })
         let result = manager.handle(type: .scrollWheel, event: makeScrollEvent(wheel1: -5))
         #expect(result == nil)
         drainMainRunLoop()
@@ -115,7 +115,7 @@ struct WheelHotkeyTests {
     func wheelRightFires() throws {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
-        manager.register(combo: try HotkeyCombo.parse("wheelright"), handler: { flag.fired = true })
+        try manager.register(combo: try HotkeyCombo.parse("wheelright"), handler: { flag.fired = true })
         let result = manager.handle(type: .scrollWheel, event: makeScrollEvent(wheel2: 8))
         #expect(result == nil)
         drainMainRunLoop()
@@ -126,7 +126,7 @@ struct WheelHotkeyTests {
     func wheelLeftFires() throws {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
-        manager.register(combo: try HotkeyCombo.parse("wheelleft"), handler: { flag.fired = true })
+        try manager.register(combo: try HotkeyCombo.parse("wheelleft"), handler: { flag.fired = true })
         let result = manager.handle(type: .scrollWheel, event: makeScrollEvent(wheel2: -8))
         #expect(result == nil)
         drainMainRunLoop()
@@ -137,9 +137,9 @@ struct WheelHotkeyTests {
     func dominantAxisWins() throws {
         let manager = GlobalHotkeyManager()
         let rightFlag = Flag()
-        manager.register(combo: try HotkeyCombo.parse("wheelright"), handler: { rightFlag.fired = true })
+        try manager.register(combo: try HotkeyCombo.parse("wheelright"), handler: { rightFlag.fired = true })
         let upFlag = Flag()
-        manager.register(combo: try HotkeyCombo.parse("wheelup"), handler: { upFlag.fired = true })
+        try manager.register(combo: try HotkeyCombo.parse("wheelup"), handler: { upFlag.fired = true })
         // Horizontal clearly dominates.
         #expect(manager.handle(type: .scrollWheel, event: makeScrollEvent(wheel1: 2, wheel2: 8)) == nil)
         drainMainRunLoop()
@@ -148,7 +148,7 @@ struct WheelHotkeyTests {
         // Tie goes to vertical.
         let manager2 = GlobalHotkeyManager()
         let tieUp = Flag()
-        manager2.register(combo: try HotkeyCombo.parse("wheelup"), handler: { tieUp.fired = true })
+        try manager2.register(combo: try HotkeyCombo.parse("wheelup"), handler: { tieUp.fired = true })
         _ = manager2.handle(type: .scrollWheel, event: makeScrollEvent(wheel1: 5, wheel2: 5))
         drainMainRunLoop()
         #expect(tieUp.fired)
@@ -158,7 +158,7 @@ struct WheelHotkeyTests {
     func zeroDeltasPassThrough() throws {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
-        manager.register(combo: try HotkeyCombo.parse("wheelup"), handler: { flag.fired = true })
+        try manager.register(combo: try HotkeyCombo.parse("wheelup"), handler: { flag.fired = true })
         let result = manager.handle(type: .scrollWheel, event: makeScrollEvent())
         #expect(result != nil)
         drainMainRunLoop()
@@ -169,7 +169,7 @@ struct WheelHotkeyTests {
     func wheelWithModifier() throws {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
-        manager.register(combo: try HotkeyCombo.parse("^wheelup"), handler: { flag.fired = true })
+        try manager.register(combo: try HotkeyCombo.parse("^wheelup"), handler: { flag.fired = true })
         let result = manager.handle(type: .scrollWheel, event: makeScrollEvent(wheel1: 5, flags: .maskControl))
         #expect(result == nil)
         drainMainRunLoop()
@@ -182,7 +182,7 @@ struct WheelHotkeyTests {
         let flag = Flag()
         let (options, remainder) = HotkeyCombo.splitOptions(from: "~wheelup")
         let combo = try HotkeyCombo.parse(remainder)
-        manager.register(combo: combo, options: options, handler: { flag.fired = true })
+        try manager.register(combo: combo, options: options, handler: { flag.fired = true })
         let result = manager.handle(type: .scrollWheel, event: makeScrollEvent(wheel1: 5))
         #expect(result != nil)
         drainMainRunLoop()

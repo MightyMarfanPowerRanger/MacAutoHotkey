@@ -9,6 +9,16 @@ final class GlobalHotkeyManager {
         let combo: HotkeyCombo
         let handler: Handler
         let options: HotkeyOptions
+        /// Source line of the hotkey declaration, used in duplicate-conflict
+        /// errors. Nil for programmatic registrations.
+        let sourceLine: Int?
+
+        init(combo: HotkeyCombo, handler: @escaping Handler, options: HotkeyOptions, sourceLine: Int? = nil) {
+            self.combo = combo
+            self.handler = handler
+            self.options = options
+            self.sourceLine = sourceLine
+        }
 
         func matches(eventModifiers: ModifierSet, isSelfInjected: Bool) -> Bool {
             if isSelfInjected && options.contains(.useHook) {
@@ -39,18 +49,20 @@ final class GlobalHotkeyManager {
     }
 
     private var registrations: [HotkeyCombo: Registration] = [:]
-    private var multiKeyRegistrations: [Registration] = []
+    private(set) var multiKeyRegistrations: [Registration] = []
     /// Multi-key combos currently armed (their prefix key is held down).
     private var activeMultiKeys: Set<HotkeyCombo> = []
     private var keyObservers: [KeyObserver] = []
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
-    func register(combo: HotkeyCombo, options: HotkeyOptions = HotkeyOptions(), handler: @escaping Handler) {
-        let registration = Registration(combo: combo, handler: handler, options: options)
+    func register(combo: HotkeyCombo, options: HotkeyOptions = HotkeyOptions(), sourceLine: Int? = nil, handler: @escaping Handler) throws {
+        if let existing = registrations[combo] {
+            throw AHKError("Duplicate hotkey '\(combo.description)' at line \(sourceLine ?? 0) (first registered at line \(existing.sourceLine ?? 0)).")
+        }
+        let registration = Registration(combo: combo, handler: handler, options: options, sourceLine: sourceLine)
         registrations[combo] = registration
         if combo.prefixKey != nil {
-            multiKeyRegistrations.removeAll { $0.combo == combo }
             multiKeyRegistrations.append(registration)
         }
     }

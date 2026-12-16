@@ -46,7 +46,7 @@ struct HotkeyDispatchTests {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
         let combo = try HotkeyCombo.parse("^j")
-        manager.register(combo: combo, handler: { flag.fired = true })
+        try manager.register(combo: combo, handler: { flag.fired = true })
         let result = manager.handle(type: .keyDown, event: makeKeyEvent(38, down: true, flags: .maskControl))
         #expect(result == nil)
         drainMainRunLoop()
@@ -58,7 +58,7 @@ struct HotkeyDispatchTests {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
         let combo = try HotkeyCombo.parse("^j")
-        manager.register(combo: combo, handler: { flag.fired = true })
+        try manager.register(combo: combo, handler: { flag.fired = true })
         let result = manager.handle(type: .keyDown, event: makeKeyEvent(38, down: true))
         #expect(result != nil)
         drainMainRunLoop()
@@ -71,7 +71,7 @@ struct HotkeyDispatchTests {
         let flag = Flag()
         let (options, remainder) = HotkeyCombo.splitOptions(from: "~^j")
         let combo = try HotkeyCombo.parse(remainder)
-        manager.register(combo: combo, options: options, handler: { flag.fired = true })
+        try manager.register(combo: combo, options: options, handler: { flag.fired = true })
         let event = makeKeyEvent(38, down: true, flags: .maskControl)
         let result = manager.handle(type: .keyDown, event: event)
         #expect(result != nil)
@@ -84,7 +84,7 @@ struct HotkeyDispatchTests {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
         let combo = try HotkeyCombo.parse("a & b")
-        manager.register(combo: combo, handler: { flag.fired = true })
+        try manager.register(combo: combo, handler: { flag.fired = true })
         #expect(manager.handle(type: .keyDown, event: makeKeyEvent(0, down: true)) == nil) // a
         drainMainRunLoop()
         #expect(!flag.fired)
@@ -98,7 +98,7 @@ struct HotkeyDispatchTests {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
         let combo = try HotkeyCombo.parse("a & b")
-        manager.register(combo: combo, handler: { flag.fired = true })
+        try manager.register(combo: combo, handler: { flag.fired = true })
         _ = manager.handle(type: .keyDown, event: makeKeyEvent(0, down: true))
         #expect(manager.handle(type: .keyUp, event: makeKeyEvent(0, down: false)) != nil)
         #expect(manager.handle(type: .keyDown, event: makeKeyEvent(11, down: true)) != nil) // b passes now
@@ -111,7 +111,7 @@ struct HotkeyDispatchTests {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
         let combo = try HotkeyCombo.parse("a & b")
-        manager.register(combo: combo, handler: { flag.fired = true })
+        try manager.register(combo: combo, handler: { flag.fired = true })
         _ = manager.handle(type: .keyDown, event: makeKeyEvent(0, down: true))
         #expect(manager.handle(type: .keyDown, event: makeKeyEvent(0, down: true)) == nil)
         drainMainRunLoop()
@@ -125,8 +125,8 @@ struct HotkeyDispatchTests {
         let bareFlag = Flag()
         let combo = try HotkeyCombo.parse("a & b")
         let bare = try HotkeyCombo.parse("a")
-        manager.register(combo: combo, handler: { comboFlag.fired = true })
-        manager.register(combo: bare, handler: { bareFlag.fired = true })
+        try manager.register(combo: combo, handler: { comboFlag.fired = true })
+        try manager.register(combo: bare, handler: { bareFlag.fired = true })
         // Pressing a always arms a&b (or auto-repeats); the bare 'a' hotkey
         // never fires while the combo exists. Known deviation from AHK v1
         // (which fires the single-key hotkey on prefix release) — documented.
@@ -143,7 +143,7 @@ struct HotkeyDispatchTests {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
         let combo = try HotkeyCombo.parse("a & b")
-        manager.register(combo: combo, handler: { flag.fired = true })
+        try manager.register(combo: combo, handler: { flag.fired = true })
         #expect(manager.handle(type: .keyDown, event: makeKeyEvent(0, down: true, flags: .maskControl)) == nil)
         _ = manager.handle(type: .keyDown, event: makeKeyEvent(11, down: true))
         drainMainRunLoop()
@@ -156,7 +156,7 @@ struct HotkeyDispatchTests {
         let flag = Flag()
         let (options, remainder) = HotkeyCombo.splitOptions(from: "$^j")
         let combo = try HotkeyCombo.parse(remainder)
-        manager.register(combo: combo, options: options, handler: { flag.fired = true })
+        try manager.register(combo: combo, options: options, handler: { flag.fired = true })
         let event = makeKeyEvent(38, down: true, flags: .maskControl)
         event.setIntegerValueField(.eventSourceUserData, value: MacAutomation.eventSourceUserData)
         #expect(manager.handle(type: .keyDown, event: event) != nil)
@@ -169,7 +169,7 @@ struct HotkeyDispatchTests {
         let manager = GlobalHotkeyManager()
         let flag = Flag()
         let combo = try HotkeyCombo.parse("lbutton & rbutton")
-        manager.register(combo: combo, handler: { flag.fired = true })
+        try manager.register(combo: combo, handler: { flag.fired = true })
         let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: .zero, mouseButton: .left)!
         let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: .zero, mouseButton: .left)!
         let right = CGEvent(mouseEventSource: nil, mouseType: .rightMouseDown, mouseCursorPosition: .zero, mouseButton: .right)!
