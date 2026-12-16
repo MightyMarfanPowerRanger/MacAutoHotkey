@@ -59,12 +59,33 @@ final class AHKScriptingRuntime {
         }
 
         for hotstring in script.hotstrings {
-            hotstringManager.register(hotstring) { [weak self] replacement, backspaceCount in
-                self?.automation.replaceTypedText(
-                    triggerLength: backspaceCount,
-                    with: replacement,
-                    keyDelayMilliseconds: hotstring.keyDelayMilliseconds
-                )
+            if hotstring.options.contains(.execute) {
+                // X: the replacement is an action, parsed ONCE at load time.
+                // A malformed X replacement fails the script like AHK.
+                let action = try ScriptParser.parseActionText(hotstring.replacement)
+                hotstringManager.register(hotstring) { [weak self] _, backspaceCount in
+                    guard let self else {
+                        return
+                    }
+                    self.automation.replaceTypedText(
+                        triggerLength: backspaceCount,
+                        with: "",
+                        keyDelayMilliseconds: hotstring.keyDelayMilliseconds
+                    )
+                    do {
+                        try self.execute(action)
+                    } catch {
+                        fputs("macahk hotstring error at line \\(hotstring.sourceLine): \\(error)\\n", stderr)
+                    }
+                }
+            } else {
+                hotstringManager.register(hotstring) { [weak self] replacement, backspaceCount in
+                    self?.automation.replaceTypedText(
+                        triggerLength: backspaceCount,
+                        with: replacement,
+                        keyDelayMilliseconds: hotstring.keyDelayMilliseconds
+                    )
+                }
             }
         }
 

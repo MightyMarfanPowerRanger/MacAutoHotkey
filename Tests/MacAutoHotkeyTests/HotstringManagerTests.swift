@@ -220,14 +220,15 @@ struct HotstringManagerTests {
         #expect(recorder.fires[0].backspaceCount == 3)
     }
 
-    @Test("X declarations never fire from the manager")
-    func executeNeverFires() {
+    @Test("X declarations fire with the normal backspace count")
+    func executeFiresWithNormalBackspace() {
         let recorder = FireRecorder()
         let manager = makeManager(
             [declaration(trigger: "btw", options: .execute)], recordingInto: recorder)
 
         manager.handleTyped(text: "btw ")
-        #expect(recorder.fires.isEmpty)
+        #expect(recorder.fires.count == 1)
+        #expect(recorder.fires[0].backspaceCount == 3)
     }
 
     @Test("period is an ending character")

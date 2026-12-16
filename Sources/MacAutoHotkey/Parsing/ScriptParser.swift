@@ -111,6 +111,28 @@ final class ScriptParser {
             throw parseError("Hotstring trigger cannot be empty.", line: line.number)
         }
 
+        if replacement.isEmpty, let bodyStart = nextMeaningfulLine() {
+            // Multi-line form: an empty replacement expects "(" on the next
+            // meaningful line, with the body collected until a line that is
+            // exactly ")".
+            guard bodyStart.text == "(" else {
+                throw parseError("Expected '(' to start multi-line hotstring replacement.", line: line.number)
+            }
+            var bodyLines: [String] = []
+            var sawClosingParen = false
+            while let bodyLine = nextMeaningfulLine() {
+                if bodyLine.text == ")" {
+                    sawClosingParen = true
+                    break
+                }
+                bodyLines.append(bodyLine.text)
+            }
+            guard sawClosingParen else {
+                throw parseError("Missing closing ')' for multi-line hotstring.", line: line.number)
+            }
+            replacement = bodyLines.joined(separator: "\n")
+        }
+
         return HotstringDeclaration(
             trigger: trigger,
             replacement: replacement,
@@ -207,7 +229,14 @@ final class ScriptParser {
         return actions
     }
 
-    private func parseAction(_ text: String, lineNumber: Int) throws -> Action {
+    /// Parses a single action statement from text. Used by the runtime for
+    /// X hotstring replacements via `parseActionText`.
+    static func parseActionText(_ text: String) throws -> Action {
+        try ScriptParser(source: text, fileName: "<hotstring>")
+            .parseAction(text.trimmingCharacters(in: .whitespaces), lineNumber: 1)
+    }
+
+    func parseAction(_ text: String, lineNumber: Int) throws -> Action {
         if text.caseInsensitiveCompare("if") == .orderedSame || text.lowercased().hasPrefix("if ") {
             let conditionText = String(text.dropFirst(2)).trimmingCharacters(in: .whitespaces)
             guard !conditionText.isEmpty else {

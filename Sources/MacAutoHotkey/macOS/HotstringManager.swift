@@ -2,17 +2,24 @@ import CoreGraphics
 import Foundation
 
 final class HotstringManager {
-    private var declarations: [HotstringDeclaration] = []
+    /// One entry per registered hotstring: declaration + its OWN handler.
+    /// The handler is per-declaration because the runtime wires different
+    /// behavior per hotstring (X executes an action, K captures its delay) —
+    /// a shared handler slot silently mis-fires multi-hotstring scripts.
+    private struct Registration {
+        let declaration: HotstringDeclaration
+        let handler: (_ replacement: String, _ backspaceCount: Int) -> Void
+    }
+
+    private var registrations: [Registration] = []
     private var buffer = ""
     private let maxBufferLength = 80
-    private var replacementHandler: ((_ replacement: String, _ backspaceCount: Int) -> Void)?
 
     func register(
         _ declaration: HotstringDeclaration,
         replacementHandler: @escaping (_ replacement: String, _ backspaceCount: Int) -> Void
     ) {
-        declarations.append(declaration)
-        self.replacementHandler = replacementHandler
+        registrations.append(Registration(declaration: declaration, handler: replacementHandler))
     }
 
     func attach(to hotkeyManager: GlobalHotkeyManager) {
@@ -22,9 +29,8 @@ final class HotstringManager {
     }
 
     func reset() {
-        declarations.removeAll()
+        registrations.removeAll()
         buffer.removeAll()
-        replacementHandler = nil
     }
 
     /// Pure, unit-testable entry point: processes typed characters (one or
@@ -40,7 +46,7 @@ final class HotstringManager {
     /// .resetOnMouseClick. Without a Z declaration, clicks leave the buffer
     /// alone.
     func handleMouseClick() {
-        guard declarations.contains(where: { $0.options.contains(.resetOnMouseClick) }) else {
+        guard registrations.contains(where: { $0.declaration.options.contains(.resetOnMouseClick) }) else {
             return
         }
         buffer.removeAll()
@@ -91,20 +97,20 @@ final class HotstringManager {
     }
 
     /// Longest-trigger match; ties go to the first registered declaration.
-    /// Execute (X) declarations are stored but never match here (execution
-    /// is wired at the runtime level in a later task).
-    private func bestMatch(requireAutoTrigger: Bool) -> HotstringDeclaration? {
-        var best: HotstringDeclaration?
+    /// Execute (X) declarations match like any other — the runtime handler
+    /// decides what to run.
+    private func bestMatch(requireAutoTrigger: Bool) -> Registration? {
+        var best: Registration?
 
-        for declaration in declarations where !declaration.options.contains(.execute) {
-            if requireAutoTrigger && !declaration.options.contains(.autoTrigger) {
+        for registration in registrations {
+            if requireAutoTrigger && !registration.declaration.options.contains(.autoTrigger) {
                 continue
             }
-            guard matches(declaration) else {
+            guard matches(registration.declaration) else {
                 continue
             }
-            if best == nil || declaration.trigger.count > best!.trigger.count {
-                best = declaration
+            if best == nil || registration.declaration.trigger.count > best!.declaration.trigger.count {
+                best = registration
             }
         }
 
@@ -136,7 +142,8 @@ final class HotstringManager {
         return !(before.isLetter || before.isNumber)
     }
 
-    private func fire(_ declaration: HotstringDeclaration, consumedEndingCharacter: Bool) {
+    private func fire(_ registration: Registration, consumedEndingCharacter: Bool) {
+        let declaration = registration.declaration
         let backspaceCount: Int
         if declaration.options.contains(.noBackspace) {
             backspaceCount = 0
@@ -146,7 +153,7 @@ final class HotstringManager {
         } else {
             backspaceCount = declaration.trigger.count
         }
-        replacementHandler?(declaration.replacement, backspaceCount)
+        registration.handler(declaration.replacement, backspaceCount)
     }
 }
 
