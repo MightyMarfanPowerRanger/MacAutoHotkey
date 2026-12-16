@@ -273,31 +273,36 @@ final class GlobalHotkeyManager: @unchecked Sendable {
         // hotkeys. Key-up events are ALWAYS passed through — swallowing the
         // up while the down passed through could stick modifiers.
         if type == .keyUp {
-            let modifiers = ModifierSet.from(eventFlags: event.flags)
             guard let key = keyName(for: event, type: type) else {
                 return Unmanaged.passUnretained(event)
             }
             activeMultiKeys = activeMultiKeys.filter { $0.prefixKey != key }
-
+            let modifiers = ModifierSet.from(eventFlags: event.flags)
             let isSelfInjected = event.getIntegerValueField(.eventSourceUserData) == MacAutomation.eventSourceUserData
-            let eventCombo = HotkeyCombo(modifiers: modifiers, key: key, onKeyUp: true)
+            matchKeyUpHotkeys(modifiers: modifiers, key: key, event: event, isSelfInjected: isSelfInjected)
+            return Unmanaged.passUnretained(event)
+        }
 
-            if let registration = registrations[eventCombo],
-               registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
-                _ = fire(registration, event: event, alwaysPassThrough: true)
+        // Modifier keys (Shift/Ctrl/Opt/Cmd/CapsLock) arrive as flagsChanged,
+        // not keyDown/keyUp. Synthesize press/release semantics: presses fire
+        // keyDown hotkeys, releases fire key-up hotkeys. Never swallow either
+        // — a swallowed flagsChanged would corrupt the modifier state. On
+        // press, the key's own modifier flag is excluded from matching (AHK
+        // matches the state BEFORE the key).
+        if type == .flagsChanged {
+            guard let key = keyName(for: event, type: type),
+                  Self.modifierFlag(forKeyName: key) != nil else {
                 return Unmanaged.passUnretained(event)
             }
-
-            for registration in registrations.values
-            where registration.options.contains(.wildcard)
-                && registration.combo.key == key
-                && registration.combo.onKeyUp {
-                if registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
-                    _ = fire(registration, event: event, alwaysPassThrough: true)
-                    return Unmanaged.passUnretained(event)
-                }
+            let modifiers = ModifierSet.from(eventFlags: event.flags)
+            let isSelfInjected = event.getIntegerValueField(.eventSourceUserData) == MacAutomation.eventSourceUserData
+            if let flag = Self.modifierFlag(forKeyName: key), event.flags.contains(flag) {
+                let matchingModifiers = modifiers.subtracting(Self.modifierSet(forKeyName: key))
+                _ = matchSingleKey(modifiers: matchingModifiers, key: key, event: event, isSelfInjected: isSelfInjected)
+            } else {
+                activeMultiKeys = activeMultiKeys.filter { $0.prefixKey != key }
+                matchKeyUpHotkeys(modifiers: modifiers, key: key, event: event, isSelfInjected: isSelfInjected)
             }
-
             return Unmanaged.passUnretained(event)
         }
 
@@ -412,9 +417,58 @@ final class GlobalHotkeyManager: @unchecked Sendable {
         return nil
     }
 
+    /// Fires the key-up hotkey matching this key (exact dict lookup + wildcard
+    /// scan, always passing events through). Returns true if a hotkey fired.
+    @discardableResult
+    private func matchKeyUpHotkeys(modifiers: ModifierSet, key: String, event: CGEvent, isSelfInjected: Bool) -> Bool {
+        let eventCombo = HotkeyCombo(modifiers: modifiers, key: key, onKeyUp: true)
+
+        if let registration = registrations[eventCombo],
+           registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+            _ = fire(registration, event: event, alwaysPassThrough: true)
+            return true
+        }
+
+        for registration in registrations.values
+        where registration.options.contains(.wildcard)
+            && registration.combo.key == key
+            && registration.combo.onKeyUp {
+            if registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+                _ = fire(registration, event: event, alwaysPassThrough: true)
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The CGEventFlags bit a modifier key toggles, or nil for non-modifiers.
+    /// CapsLock is included so `CapsLock::` / `CapsLock Up::` work.
+    private static func modifierFlag(forKeyName name: String) -> CGEventFlags? {
+        switch name {
+        case "lshift", "rshift": return .maskShift
+        case "lcontrol", "rcontrol": return .maskControl
+        case "loption", "roption": return .maskAlternate
+        case "lcommand", "rcommand": return .maskCommand
+        case "capslock": return .maskAlphaShift
+        default: return nil
+        }
+    }
+
+    /// The ModifierSet a modifier key contributes to combo matching.
+    private static func modifierSet(forKeyName name: String) -> ModifierSet {
+        switch name {
+        case "lshift", "rshift": return .shift
+        case "lcontrol", "rcontrol": return .control
+        case "loption", "roption": return .option
+        case "lcommand", "rcommand": return .command
+        default: return []
+        }
+    }
+
     private func keyName(for event: CGEvent, type: CGEventType) -> String? {
         switch type {
-        case .keyDown, .keyUp:
+        case .keyDown, .keyUp, .flagsChanged:
             let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
             return KeyCodeMap.keyNamesByCode[keyCode]
         case .leftMouseDown, .leftMouseUp:

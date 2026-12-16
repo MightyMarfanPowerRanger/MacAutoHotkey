@@ -27,7 +27,7 @@ final class CommandLineInterface {
                 let name = KeyCodeMap.keyNamesByCode[CGKeyCode(keyCode)] ?? "?"
                 let injected = event.getIntegerValueField(.eventSourceUserData) == MacAutomation.eventSourceUserData
                 let liveness = event.getIntegerValueField(.eventSourceUserData) == 0x4D41484C
-                print("type=\\(event.type.rawValue) keycode=\\(keyCode) name=\\(name) flags=\\(event.flags) injected=\\(injected) probe=\\(liveness)")
+                print("type=\(event.type.rawValue) keycode=\(keyCode) name=\(name) flags=\(event.flags) injected=\(injected) probe=\(liveness)")
             }
             try manager.start()
             print("Dumping raw key events. Press Ctrl+C to stop.")
