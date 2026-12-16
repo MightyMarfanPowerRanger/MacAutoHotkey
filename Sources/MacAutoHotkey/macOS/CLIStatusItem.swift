@@ -3,7 +3,11 @@ import AppKit
 /// Menu-bar presence for CLI-launched scripts: an "AHK" status item with the
 /// script name, Stop Script, and Quit items — so any macahk run is killable
 /// without hunting for the process in Activity Monitor.
-final class CLIStatusItem {
+///
+/// Must inherit from NSObject: the menu items dispatch their actions through
+/// the ObjC runtime, and a plain Swift class as target makes AppKit's
+/// autoenable validation fail (every item renders greyed out).
+final class CLIStatusItem: NSObject {
     private let title: String
     private let stopHandler: () -> Void
 
