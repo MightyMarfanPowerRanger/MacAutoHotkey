@@ -41,10 +41,10 @@ final class MacAutomation {
         alert.runModal()
     }
 
-    func sendText(_ text: String) {
+    func sendText(_ text: String, keyDelayMicroseconds: UInt32 = 3_000) {
         for char in text {
             send(character: char)
-            usleep(3_000)
+            usleep(keyDelayMicroseconds)
         }
     }
 
@@ -65,13 +65,36 @@ final class MacAutomation {
         postMouse(type: .leftMouseUp, point: point)
     }
 
-    func replaceTypedText(triggerLength: Int, with replacement: String) {
+    /// Backspaces `triggerLength` characters, then types `replacement`.
+    /// When `keyDelayMilliseconds` is non-nil (hotstring K option), that
+    /// delay replaces the fixed usleeps for BOTH the backspaces and the
+    /// typed characters (µs = ms * 1000).
+    func replaceTypedText(triggerLength: Int, with replacement: String, keyDelayMilliseconds: Int? = nil) {
+        let backspaceDelay: UInt32 = keyDelayMilliseconds.map { delayMicroseconds($0) } ?? 2_000
         for _ in 0..<triggerLength {
             postKey(keyCode: 51, keyDown: true, flags: [])
             postKey(keyCode: 51, keyDown: false, flags: [])
-            usleep(2_000)
+            usleep(backspaceDelay)
         }
-        sendText(replacement)
+        if let keyDelayMilliseconds {
+            sendText(replacement, keyDelayMicroseconds: delayMicroseconds(keyDelayMilliseconds))
+        } else {
+            sendText(replacement)
+        }
+    }
+
+    /// Converts a script-supplied key delay (ms) to microseconds, clamped to
+    /// [0, 1000] ms. The ceiling protects the main run loop: a large delay
+    /// would stall the tap callback long enough for macOS to disable the
+    /// event tap mid-typing. Clamping BEFORE multiplying also prevents Int
+    /// overflow traps on huge K values from script input.
+    static func clampedKeyDelayMicroseconds(_ milliseconds: Int) -> UInt32 {
+        let clampedMilliseconds = min(max(0, milliseconds), 1_000)
+        return UInt32(clampedMilliseconds * 1_000)
+    }
+
+    private func delayMicroseconds(_ milliseconds: Int) -> UInt32 {
+        Self.clampedKeyDelayMicroseconds(milliseconds)
     }
 
     private func send(character: Character) {

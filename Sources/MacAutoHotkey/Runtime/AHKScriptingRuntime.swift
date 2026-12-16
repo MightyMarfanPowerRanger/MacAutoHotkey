@@ -59,8 +59,12 @@ final class AHKScriptingRuntime {
         }
 
         for hotstring in script.hotstrings {
-            hotstringManager.register(hotstring) { [weak self] replacement in
-                self?.automation.replaceTypedText(triggerLength: hotstring.trigger.count, with: replacement)
+            hotstringManager.register(hotstring) { [weak self] replacement, backspaceCount in
+                self?.automation.replaceTypedText(
+                    triggerLength: backspaceCount,
+                    with: replacement,
+                    keyDelayMilliseconds: hotstring.keyDelayMilliseconds
+                )
             }
         }
 
