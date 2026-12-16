@@ -65,7 +65,7 @@ final class KeyboardLayout {
             }
         }
 
-        result["\n"] = KeyboardLayoutMapping(keyCode: KeyCodeMap.namedKeys["return"] ?? 36, flags: [])
+        result["\n"] = KeyboardLayoutMapping(keyCode: KeyCodeMap.namedKeys["enter"] ?? 36, flags: [])
         result["\t"] = KeyboardLayoutMapping(keyCode: KeyCodeMap.namedKeys["tab"] ?? 48, flags: [])
         result[" "] = KeyboardLayoutMapping(keyCode: KeyCodeMap.namedKeys["space"] ?? 49, flags: [])
         return result

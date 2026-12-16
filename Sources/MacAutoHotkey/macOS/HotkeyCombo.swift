@@ -63,7 +63,8 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
     }
 
     private static func normalizeKeyName(_ text: String) -> String {
-        text.trimmingCharacters(in: .whitespaces).lowercased()
+        let lowercased = text.trimmingCharacters(in: .whitespaces).lowercased()
+        return KeyCodeMap.canonicalName(for: lowercased) ?? lowercased
     }
 }
 

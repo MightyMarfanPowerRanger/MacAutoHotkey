@@ -40,4 +40,18 @@ struct ParserSmokeTests {
         let hotkey = try #require(script.hotkeys.first)
         #expect(hotkey.actions.count == 2)
     }
+
+    @Test("hotkey key aliases resolve to canonical names")
+    func hotkeyAliasesResolve() throws {
+        let source = """
+        ^esc::MsgBox "a"
+        ^del::MsgBox "b"
+        +bs::MsgBox "c"
+        ^return::MsgBox "d"
+        """
+        let script = try ScriptParser(source: source).parse()
+        #expect(script.hotkeys.count == 4)
+        let keys = script.hotkeys.map(\.combo.key)
+        #expect(keys == ["escape", "delete", "backspace", "enter"])
+    }
 }

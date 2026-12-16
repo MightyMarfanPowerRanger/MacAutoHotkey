@@ -2,6 +2,8 @@ import CoreGraphics
 import Foundation
 
 enum KeyCodeMap {
+    /// AHK v2 canonical key names: exactly one name per physical key code.
+    /// Values are CGKeyCode (kVK_* constants from HIToolbox Events.h, macOS 14 SDK).
     static let namedKeys: [String: CGKeyCode] = [
         "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7,
         "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15,
@@ -10,24 +12,55 @@ enum KeyCodeMap {
         "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37,
         "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44,
         "n": 45, "m": 46, ".": 47, "`": 50, "space": 49, "tab": 48,
-        "return": 36, "enter": 36, "escape": 53, "esc": 53, "delete": 51,
-        "backspace": 51, "left": 123, "right": 124, "down": 125, "up": 126,
-        "home": 115, "end": 119, "pgup": 116, "pageup": 116, "pgdn": 121,
-        "pagedown": 121, "insert": 114, "ins": 114, "forwarddelete": 117,
-        "del": 117, "capslock": 57, "f1": 122, "f2": 120, "f3": 99,
-        "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101,
-        "f10": 109, "f11": 103, "f12": 111, "f13": 105, "f14": 107,
-        "f15": 113, "f16": 106, "f17": 64, "f18": 79, "f19": 80,
-        "f20": 90
+        "enter": 36, "escape": 53, "backspace": 51, "delete": 117,
+        "left": 123, "right": 124, "down": 125, "up": 126,
+        "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+        "insert": 114, "capslock": 57,
+        "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
+        "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103,
+        "f12": 111, "f13": 105, "f14": 107, "f15": 113, "f16": 106,
+        "f17": 64, "f18": 79, "f19": 80, "f20": 90,
+        "numpad0": 82, "numpad1": 83, "numpad2": 84, "numpad3": 85,
+        "numpad4": 86, "numpad5": 87, "numpad6": 88, "numpad7": 89,
+        "numpad8": 91, "numpad9": 92,
+        "numpadclear": 71, "numpaddot": 65, "numpaddiv": 75,
+        "numpadmult": 67, "numpadadd": 69, "numpadsub": 78,
+        "numpadenter": 76,
+        "lshift": 56, "rshift": 60, "lcontrol": 59, "rcontrol": 62,
+        "loption": 58, "roption": 61, "lcommand": 55, "rcommand": 54,
+        "volume_up": 72, "volume_down": 73, "volume_mute": 74
     ]
 
-    static let keyNamesByCode: [CGKeyCode: String] = {
-        var result: [CGKeyCode: String] = [:]
-        for (name, code) in namedKeys where result[code] == nil || name.count < (result[code]?.count ?? Int.max) {
-            result[code] = name
+    /// AHK v2 alias names mapped to their canonical name.
+    static let keyAliases: [String: String] = [
+        "esc": "escape",
+        "return": "enter",
+        "del": "delete",
+        "forwarddelete": "delete",
+        "bs": "backspace",
+        "ins": "insert",
+        "pgup": "pageup",
+        "pgdn": "pagedown",
+        "lalt": "loption",
+        "ralt": "roption",
+        "lwin": "lcommand",
+        "rwin": "rcommand"
+    ]
+
+    /// Resolves a (possibly aliased) key name to its canonical name,
+    /// lowercasing the input. Returns nil for unknown/unsupported names.
+    static func canonicalName(for name: String) -> String? {
+        let lowercased = name.lowercased()
+        if namedKeys[lowercased] != nil {
+            return lowercased
         }
-        return result
-    }()
+        return keyAliases[lowercased]
+    }
+
+    /// Reverse map: one canonical name per key code.
+    static let keyNamesByCode: [CGKeyCode: String] = Dictionary(
+        uniqueKeysWithValues: namedKeys.map { ($0.value, $0.key) }
+    )
 
     static let mouseButtons: [String: Int64] = [
         "lbutton": 0,
