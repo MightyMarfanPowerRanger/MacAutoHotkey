@@ -31,7 +31,7 @@ final class AHKScriptingRuntime {
         try execute(script.topLevelActions)
 
         for hotkey in script.hotkeys {
-            hotkeyManager.register(combo: hotkey.combo) { [weak self] in
+            hotkeyManager.register(combo: hotkey.combo, options: hotkey.options) { [weak self] in
                 guard let self else {
                     return
                 }

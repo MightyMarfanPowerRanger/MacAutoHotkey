@@ -4,6 +4,10 @@ import CoreGraphics
 import Foundation
 
 final class MacAutomation {
+    /// User-data field value stamped on every event MacAutomation posts,
+    /// so the event tap can recognize self-injected events.
+    static let eventSourceUserData: Int64 = 0x4D41484B
+
     private lazy var keyboardLayout = KeyboardLayout()
 
     func hasAccessibilityPermission(prompt: Bool) -> Bool {
@@ -100,6 +104,7 @@ final class MacAutomation {
             return
         }
         event.flags = flags
+        event.setIntegerValueField(.eventSourceUserData, value: Self.eventSourceUserData)
         event.post(tap: .cghidEventTap)
     }
 
@@ -112,6 +117,7 @@ final class MacAutomation {
         ) else {
             return
         }
+        event.setIntegerValueField(.eventSourceUserData, value: Self.eventSourceUserData)
         event.post(tap: .cghidEventTap)
     }
 }

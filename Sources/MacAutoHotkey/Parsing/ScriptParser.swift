@@ -61,7 +61,8 @@ final class ScriptParser {
             return nil
         }
 
-        let combo = try HotkeyCombo.parse(lhs)
+        let (options, comboText) = HotkeyCombo.splitOptions(from: lhs)
+        let combo = try HotkeyCombo.parse(comboText)
         let rhs = String(line.text[range.upperBound...]).trimmingCharacters(in: .whitespaces)
         let actions: [Action]
         if rhs.isEmpty {
@@ -69,7 +70,7 @@ final class ScriptParser {
         } else {
             actions = [try parseAction(rhs, lineNumber: line.number)]
         }
-        return HotkeyDeclaration(combo: combo, actions: actions, sourceLine: line.number)
+        return HotkeyDeclaration(combo: combo, actions: actions, options: options, sourceLine: line.number)
     }
 
     private func parseHotstring(_ line: SourceLine) throws -> HotstringDeclaration? {

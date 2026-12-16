@@ -39,12 +39,42 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
         throw AHKError("Hotkey '\(text)' has no key.")
     }
 
+    static func splitOptions(from text: String) -> (options: HotkeyOptions, remainder: String) {
+        var options = HotkeyOptions()
+        var remainder = text.trimmingCharacters(in: .whitespaces)
+
+        while let first = remainder.first {
+            switch first {
+            case "*":
+                options.insert(.wildcard)
+            case "~":
+                options.insert(.passthrough)
+            case "$":
+                options.insert(.useHook)
+            default:
+                return (options, remainder)
+            }
+            remainder.removeFirst()
+        }
+
+        return (options, remainder)
+    }
+
     static func looksLikeHotkey(_ text: String) -> Bool {
         guard !text.isEmpty else {
             return false
         }
         let key = parsedKeyName(from: text)
-        return text.contains("^") || text.contains("!") || text.contains("+") || text.contains("#") || KeyCodeMap.mouseButtons[key] != nil
+        guard !key.isEmpty else {
+            return false
+        }
+        if KeyCodeMap.mouseButtons[key] != nil {
+            return true
+        }
+        if let canonical = KeyCodeMap.canonicalName(for: key), KeyCodeMap.namedKeys[canonical] != nil {
+            return true
+        }
+        return false
     }
 
     static func lineStartsWithHotkey(_ text: String) -> Bool {
@@ -56,7 +86,7 @@ struct HotkeyCombo: Hashable, CustomStringConvertible {
 
     private static func parsedKeyName(from text: String) -> String {
         var remainder = text.trimmingCharacters(in: .whitespaces)
-        while let first = remainder.first, ["^", "!", "+", "#"].contains(first) {
+        while let first = remainder.first, ["^", "!", "+", "#", "*", "~", "$"].contains(first) {
             remainder.removeFirst()
         }
         return normalizeKeyName(remainder)

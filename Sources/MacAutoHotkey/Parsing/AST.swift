@@ -10,9 +10,18 @@ struct AHKScript {
     }
 }
 
+struct HotkeyOptions: OptionSet {
+    let rawValue: Int
+
+    static let wildcard = HotkeyOptions(rawValue: 1 << 0)
+    static let passthrough = HotkeyOptions(rawValue: 1 << 1)
+    static let useHook = HotkeyOptions(rawValue: 1 << 2)
+}
+
 struct HotkeyDeclaration {
     var combo: HotkeyCombo
     var actions: [Action]
+    var options: HotkeyOptions = HotkeyOptions()
     var sourceLine: Int
 }
 

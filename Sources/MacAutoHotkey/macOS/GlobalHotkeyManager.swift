@@ -5,13 +5,29 @@ final class GlobalHotkeyManager {
     typealias Handler = () -> Void
     typealias KeyObserver = (CGEvent) -> Void
 
-    private var handlers: [HotkeyCombo: Handler] = [:]
+    struct Registration {
+        let combo: HotkeyCombo
+        let handler: Handler
+        let options: HotkeyOptions
+
+        func matches(eventModifiers: ModifierSet, isSelfInjected: Bool) -> Bool {
+            if isSelfInjected && options.contains(.useHook) {
+                return false
+            }
+            if options.contains(.wildcard) {
+                return combo.modifiers.isSubset(of: eventModifiers)
+            }
+            return combo.modifiers == eventModifiers
+        }
+    }
+
+    private var registrations: [HotkeyCombo: Registration] = [:]
     private var keyObservers: [KeyObserver] = []
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
-    func register(combo: HotkeyCombo, handler: @escaping Handler) {
-        handlers[combo] = handler
+    func register(combo: HotkeyCombo, options: HotkeyOptions = HotkeyOptions(), handler: @escaping Handler) {
+        registrations[combo] = Registration(combo: combo, handler: handler, options: options)
     }
 
     func observeKeyEvents(_ observer: @escaping KeyObserver) {
@@ -57,7 +73,7 @@ final class GlobalHotkeyManager {
         }
         eventTap = nil
         runLoopSource = nil
-        handlers.removeAll()
+        registrations.removeAll()
         keyObservers.removeAll()
     }
 
@@ -73,16 +89,33 @@ final class GlobalHotkeyManager {
             return Unmanaged.passUnretained(event)
         }
 
-        let combo = HotkeyCombo(modifiers: modifiers, key: key)
-        if let handler = handlers[combo] {
-            let scheduled = ScheduledHotkeyHandler(handler)
-            RunLoop.main.perform {
-                scheduled()
+        let isSelfInjected = event.getIntegerValueField(.eventSourceUserData) == MacAutomation.eventSourceUserData
+        let eventCombo = HotkeyCombo(modifiers: modifiers, key: key)
+
+        if let registration = registrations[eventCombo],
+           registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+            return fire(registration, event: event)
+        }
+
+        for registration in registrations.values
+        where registration.options.contains(.wildcard) && registration.combo.key == key {
+            if registration.matches(eventModifiers: modifiers, isSelfInjected: isSelfInjected) {
+                return fire(registration, event: event)
             }
-            return nil
         }
 
         return Unmanaged.passUnretained(event)
+    }
+
+    private func fire(_ registration: Registration, event: CGEvent) -> Unmanaged<CGEvent>? {
+        let scheduled = ScheduledHotkeyHandler(registration.handler)
+        RunLoop.main.perform {
+            scheduled()
+        }
+        if registration.options.contains(.passthrough) {
+            return Unmanaged.passUnretained(event)
+        }
+        return nil
     }
 
     private func keyName(for event: CGEvent, type: CGEventType) -> String? {
