@@ -63,6 +63,25 @@ another injection signature).
 modifier syntax yet — Phase 3 — so it typed the literal characters "^y" and
 never re-matched. `$a::Send "a"` self-matches directly.)
 
+## Hotstrings (corpus: Tests/Conformance/hotstrings.ahk)
+
+Run `.build/debug/macahk Tests/Conformance/hotstrings.ahk`, open TextEdit, and type
+each line below (trailing space included where shown):
+
+- [ ] `btw ` → becomes "by the way" (trigger backspaced, ending space stays)
+- [ ] `BTW ` → ALSO fires (default is case-insensitive)
+- [ ] `lol ` → fires; `LOL ` → does NOT (C option)
+- [ ] `brb` → fires immediately, no space needed (* option)
+- [ ] `keyword ` → becomes "keyREPLACED" (? fires inside words)
+- [ ] `nobs ` → becomes "nobs kept trigger" (B0 keeps the trigger text)
+- [ ] `eat ` → becomes "EAT" (O also deletes the ending space)
+- [ ] `slow ` → replacement types visibly slower (K20 = 20 ms per event)
+- [ ] `ztest` then click the mouse then ` ` → nothing fires (Z reset); type
+      `ztest ` fresh → fires
+- [ ] `addr ` → pastes the two-line address (multi-line body)
+- [ ] `now ` → MsgBox "The time is now" appears (X executes an action)
+- [ ] Ctrl+Q quits cleanly (exit 0, not SIGTERM)
+
 ## Duplicate detection
 
 Create a temp script with two identical lines:
