@@ -1,7 +1,33 @@
 import AppKit
 import Foundation
 
-final class GlobalHotkeyManager {
+/// Pure state machine tracking whether the event tap is still alive. The
+/// watchdog timer posts a marker probe each tick and expects to see it flow
+/// back through the tap; two consecutive un-seen probes mean macOS disabled
+/// the tap (timeout or load) and it must be rebuilt.
+struct TapLiveness {
+    private(set) var missedProbes = 0
+
+    mutating func probeSent() {
+        missedProbes += 1
+    }
+
+    mutating func eventSeen() {
+        missedProbes = 0
+    }
+
+    var needsRebuild: Bool {
+        missedProbes >= 2
+    }
+}
+
+/// Event tap + hotkey dispatch. All mutable state is confined to the main
+/// thread: the tap's run loop source and the watchdog timer both run on the
+/// main run loop, and handle() is only ever entered from the tap callback on
+/// that thread (or directly from @MainActor tests). The class is @unchecked
+/// Sendable for exactly that reason — the C tap callback and the @Sendable
+/// timer block are invisible to the compiler's isolation analysis.
+final class GlobalHotkeyManager: @unchecked Sendable {
     typealias Handler = () -> Void
     typealias KeyObserver = (CGEvent) -> Void
 
@@ -56,6 +82,15 @@ final class GlobalHotkeyManager {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
+    /// Watchdog liveness state. Internal (settable) so dispatch tests can
+    /// prime it via probeSent() — all mutation happens on the main thread.
+    var liveness = TapLiveness()
+    private var watchdogTimer: Timer?
+    private let watchdogInterval: TimeInterval = 10
+    /// User-data marker stamped on watchdog probe events ("MAHL").
+    /// Distinct from MacAutomation.eventSourceUserData ("MAHK", 0x4D41484B).
+    private static let livenessProbeUserData: Int64 = 0x4D41484C
+
     func register(combo: HotkeyCombo, options: HotkeyOptions = HotkeyOptions(), sourceLine: Int? = nil, handler: @escaping Handler) throws {
         if let existing = registrations[combo] {
             throw AHKError("Duplicate hotkey '\(combo.description)' at line \(sourceLine ?? 0) (first registered at line \(existing.sourceLine ?? 0)).")
@@ -76,7 +111,16 @@ final class GlobalHotkeyManager {
             return
         }
 
-        let mask = (1 << CGEventType.keyDown.rawValue)
+        try createTap()
+        startWatchdog()
+    }
+
+    /// Creates and enables the event tap and installs its run loop source on
+    /// the main run loop. Shared by start() and the watchdog's rebuild path;
+    /// registrations live in the manager, so a rebuild re-registers nothing.
+    private func createTap() throws {
+        let mask = (1 << CGEventType.null.rawValue)
+            | (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.leftMouseDown.rawValue)
             | (1 << CGEventType.leftMouseUp.rawValue)
@@ -105,7 +149,71 @@ final class GlobalHotkeyManager {
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
+    /// Starts the repeating watchdog timer. The block fires on the main run
+    /// loop; it captures an unmanaged reference (rather than `self`) because
+    /// the manager retains the timer, and a strong self-capture in the timer
+    /// block would create a retain cycle broken only by stop().
+    private func startWatchdog() {
+        guard watchdogTimer == nil else { return }
+        let ref = Unmanaged.passUnretained(self)
+        watchdogTimer = Timer.scheduledTimer(withTimeInterval: watchdogInterval, repeats: true) { _ in
+            ref.takeUnretainedValue().watchdogTick()
+        }
+    }
+
+    /// One watchdog tick: post a marker probe through the tap and, if two
+    /// consecutive probes went unseen, tear the tap down and rebuild it.
+    private func watchdogTick() {
+        // If the tap is down because a rebuild failed, keep retrying the
+        // rebuild every tick (missedProbes stays above the threshold).
+        guard eventTap != nil || liveness.needsRebuild else { return }
+
+        if eventTap != nil {
+            // Post a null event stamped with our marker. If it can't be created,
+            // skip this tick silently (log-free). CGEventPost returns void, so
+            // there is no error code to check.
+            if let probe = CGEvent(source: CGEventSource(stateID: .hidSystemState)) {
+                probe.setIntegerValueField(.eventSourceUserData, value: Self.livenessProbeUserData)
+                probe.post(tap: .cghidEventTap)
+                liveness.probeSent()
+            }
+        }
+
+        guard liveness.needsRebuild else { return }
+        rebuildTap()
+    }
+
+    /// Watchdog recovery: invalidate the dead tap, then recreate it with the
+    /// same logic as start(). Registrations persist, so nothing re-registers.
+    /// A successful rebuild resets liveness; on failure a later tick retries.
+    private func rebuildTap() {
+        if let eventTap {
+            CGEvent.tapEnable(tap: eventTap, enable: false)
+            CFMachPortInvalidate(eventTap)
+        }
+        if let runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        }
+        eventTap = nil
+        runLoopSource = nil
+
+        // Conservative reset: a prefix keyUp missed during the dead-tap
+        // window would leave a combo armed forever (phantom fires). Drop
+        // armed prefixes rather than risk firing combos the user released.
+        activeMultiKeys.removeAll()
+
+        do {
+            try createTap()
+            liveness.eventSeen()
+        } catch {
+            // createTap failed (e.g. permissions revoked); missedProbes stays
+            // above the threshold so a later tick can retry the rebuild.
+        }
+    }
+
     func stop() {
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
             CFMachPortInvalidate(eventTap)
@@ -119,9 +227,33 @@ final class GlobalHotkeyManager {
         multiKeyRegistrations.removeAll()
         activeMultiKeys.removeAll()
         keyObservers.removeAll()
+        // Hygiene: a stop()/start() cycle on the same manager must not carry
+        // a stale miss count into a fresh, healthy tap.
+        liveness = TapLiveness()
     }
 
     func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        // Watchdog: macOS disables the tap under load or on timeout and
+        // delivers one of these events. Re-arm in-callback (the standard
+        // response); liveness is NOT marked here — if the re-arm doesn't
+        // stick, the probe flow dries up and the watchdog rebuilds anyway.
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let eventTap {
+                CGEvent.tapEnable(tap: eventTap, enable: true)
+            }
+            return nil
+        }
+
+        // Watchdog: our own liveness probe flowing back through the tap.
+        // A null event stamped with the probe marker proves the tap is
+        // alive; swallow it either way (null events are ignored by apps).
+        if type == .null {
+            if event.getIntegerValueField(.eventSourceUserData) == Self.livenessProbeUserData {
+                liveness.eventSeen()
+            }
+            return nil
+        }
+
         // Keyboard key-ups release held prefix keys and can fire "key up"
         // hotkeys. Key-up events are ALWAYS passed through — swallowing the
         // up while the down passed through could stick modifiers.
