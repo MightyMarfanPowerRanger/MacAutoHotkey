@@ -25,10 +25,28 @@ struct HotkeyDeclaration {
     var sourceLine: Int
 }
 
+struct HotstringOptions: OptionSet {
+    let rawValue: Int
+
+    static let caseSensitive = HotstringOptions(rawValue: 1 << 0) // C
+    static let autoTrigger = HotstringOptions(rawValue: 1 << 1) // *
+    static let insideWord = HotstringOptions(rawValue: 1 << 2) // ?
+    static let omitEndingChar = HotstringOptions(rawValue: 1 << 3) // O
+    static let noBackspace = HotstringOptions(rawValue: 1 << 4) // B0
+    static let execute = HotstringOptions(rawValue: 1 << 5) // X
+    static let sendRaw = HotstringOptions(rawValue: 1 << 6) // T
+    static let rawReplacement = HotstringOptions(rawValue: 1 << 7) // R
+    static let sendInput = HotstringOptions(rawValue: 1 << 8) // SI
+    static let sendEvent = HotstringOptions(rawValue: 1 << 9) // SE
+    static let resetOnMouseClick = HotstringOptions(rawValue: 1 << 10) // Z
+}
+
 struct HotstringDeclaration {
     var trigger: String
     var replacement: String
     var sourceLine: Int
+    var options: HotstringOptions = []
+    var keyDelayMilliseconds: Int? = nil
 }
 
 enum Action {

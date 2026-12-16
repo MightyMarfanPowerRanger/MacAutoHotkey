@@ -74,22 +74,112 @@ final class ScriptParser {
     }
 
     private func parseHotstring(_ line: SourceLine) throws -> HotstringDeclaration? {
-        guard line.text.hasPrefix("::") else {
-            return nil
-        }
-
         let parts = line.text.split(separator: "::", omittingEmptySubsequences: false)
-        guard parts.count >= 3 else {
+
+        var trigger: String
+        var replacement: String
+        var options = HotstringOptions()
+        var keyDelayMilliseconds: Int? = nil
+
+        if parts.first?.isEmpty == true {
+            // Plain form: "::btw::text"
+            guard parts.count >= 3 else {
+                return nil
+            }
+            trigger = String(parts[1])
+            replacement = parts.dropFirst(2).joined(separator: "::")
+        } else if let first = parts.first, first.hasPrefix(":") {
+            // Options form: ":C*:btw::text"
+            guard parts.count >= 2 else {
+                return nil
+            }
+            let segments = first.split(separator: ":", omittingEmptySubsequences: false)
+            guard segments.count >= 2 else {
+                return nil
+            }
+            // segments[0] is empty (text before the leading colon); the trigger is the
+            // last segment; everything between is the options string ("T:R" -> "TR").
+            let optionsString = segments.dropFirst().dropLast().joined()
+            (options, keyDelayMilliseconds) = try parseHotstringOptions(optionsString, line: line.number)
+            trigger = String(segments[segments.count - 1])
+            replacement = parts.dropFirst(1).joined(separator: "::")
+        } else {
             return nil
         }
 
-        let trigger = String(parts[1])
-        let replacement = parts.dropFirst(2).joined(separator: "::")
         guard !trigger.isEmpty else {
             throw parseError("Hotstring trigger cannot be empty.", line: line.number)
         }
 
-        return HotstringDeclaration(trigger: trigger, replacement: replacement, sourceLine: line.number)
+        return HotstringDeclaration(
+            trigger: trigger,
+            replacement: replacement,
+            sourceLine: line.number,
+            options: options,
+            keyDelayMilliseconds: keyDelayMilliseconds
+        )
+    }
+
+    private func parseHotstringOptions(_ text: String, line: Int) throws -> (HotstringOptions, Int?) {
+        var options = HotstringOptions()
+        var keyDelayMilliseconds: Int? = nil
+        let characters = Array(text)
+        var index = 0
+
+        while index < characters.count {
+            let character = characters[index]
+            switch character {
+            case "C":
+                options.insert(.caseSensitive)
+            case "*":
+                options.insert(.autoTrigger)
+            case "?":
+                options.insert(.insideWord)
+            case "O":
+                options.insert(.omitEndingChar)
+            case "X":
+                options.insert(.execute)
+            case "T":
+                options.insert(.sendRaw)
+            case "R":
+                options.insert(.rawReplacement)
+            case "Z":
+                options.insert(.resetOnMouseClick)
+            case "B":
+                guard index + 1 < characters.count, characters[index + 1] == "0" else {
+                    throw parseError("Invalid hotstring option 'B' (must be B0).", line: line)
+                }
+                options.insert(.noBackspace)
+                index += 1
+            case "S":
+                guard index + 1 < characters.count,
+                      characters[index + 1] == "I" || characters[index + 1] == "E" else {
+                    throw parseError("Invalid hotstring option 'S' (must be SI or SE).", line: line)
+                }
+                options.insert(characters[index + 1] == "I" ? .sendInput : .sendEvent)
+                index += 1
+            case "K":
+                var digits = ""
+                var next = index + 1
+                while next < characters.count, characters[next].isASCII, characters[next].isNumber {
+                    digits.append(characters[next])
+                    next += 1
+                }
+                if digits.isEmpty {
+                    keyDelayMilliseconds = 10
+                } else if let value = Int(digits) {
+                    keyDelayMilliseconds = value
+                } else {
+                    throw parseError("Invalid hotstring option 'K\(digits)'.", line: line)
+                }
+                index = next - 1
+            default:
+                throw parseError("Unknown hotstring option '\(character)'.", line: line)
+            }
+            index += 1
+        }
+
+        return (options, keyDelayMilliseconds)
     }
 
     private func parseBlockActions(startingAt lineNumber: Int) throws -> [Action] {
@@ -104,7 +194,7 @@ final class ScriptParser {
             if line.text == "}" || line.text.caseInsensitiveCompare("Return") == .orderedSame {
                 return actions
             }
-            if HotkeyCombo.lineStartsWithHotkey(line.text) || line.text.hasPrefix("::") {
+            if HotkeyCombo.lineStartsWithHotkey(line.text) || line.text.hasPrefix("::") || line.text.hasPrefix(":") {
                 index -= 1
                 if sawBrace {
                     throw parseError("Missing closing } for hotkey block.", line: lineNumber)

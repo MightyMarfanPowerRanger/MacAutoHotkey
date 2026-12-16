@@ -54,4 +54,20 @@ struct ParserSmokeTests {
         let keys = script.hotkeys.map(\.combo.key)
         #expect(keys == ["escape", "delete", "backspace", "enter"])
     }
+
+    @Test("options-form hotstring terminates a hotkey block like the plain form")
+    func optionsFormHotstringTerminatesBlock() throws {
+        let source = """
+        ^j::
+        MsgBox "one"
+        :C:btw::be right back
+        ^k::MsgBox "two"
+        """
+        let script = try ScriptParser(source: source).parse()
+        #expect(script.hotkeys.count == 2)
+        #expect(script.hotstrings.count == 1)
+        let hotstring = try #require(script.hotstrings.first)
+        #expect(hotstring.trigger == "btw")
+        #expect(hotstring.options.contains(.caseSensitive))
+    }
 }
